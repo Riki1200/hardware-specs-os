@@ -1,10 +1,10 @@
-use cpui::{IconName, Style, TreeUi, Ui, t};
+use cpui::{IconName, Sizing, Style, TreeUi, Ui, t};
 
 use super::HwApp;
 use super::cards::{device_card, device_grid, empty_state, section_title, stat_tile, temperature_color};
 use super::categories::{DiskKind, FlagGroup, NetworkKind, group_by};
 use super::charts::{Breakdown, Slice, breakdown, count, group_header};
-use super::graph::{self, ZOOM_STEP, graph_view};
+use super::graph::{ZOOM_STEP, graph_view};
 use super::page::Page;
 use super::theme::{self, class_icon, filesystem_color};
 use super::widgets::{Segment, Series, Slot, bar, core_bars, dot, memory_slot, ring, segmented_bar, sparkline};
@@ -17,6 +17,8 @@ use crate::settings::DeviceView;
 
 const TREE_WIDTH: f32 = 440.0;
 const DETAIL_WIDTH: f32 = 400.0;
+const DEVICES_CHROME: f32 = 250.0;
+const MIN_PANEL_HEIGHT: f32 = 420.0;
 
 impl HwApp {
     pub(super) fn filtered<'a>(&self, scan: &'a Scan, page: Page) -> Vec<&'a Node> {
@@ -371,20 +373,23 @@ impl HwApp {
 
     pub(super) fn devices(&mut self, ui: &mut Ui<'_>, scan: &Scan) {
         self.devices_toolbar(ui, scan);
+        let height = (ui.window_size().1 - DEVICES_CHROME).max(MIN_PANEL_HEIGHT);
         ui.row().w_fill().gap(20).items_start().children(|ui| match self.settings.device_view {
             DeviceView::Graph => {
                 ui.column().w_fill().children(|ui| {
-                    graph_view(ui, &scan.root, &mut self.graph, &mut self.selected, &self.query, self.show_bridges);
+                    graph_view(ui, &scan.root, &mut self.graph, &mut self.selected, &self.query, self.show_bridges, height);
                 });
-                ui.column().w(DETAIL_WIDTH).gap(16).children(|ui| self.device_detail(ui, scan));
+                self.detail_panel(ui, scan, Sizing::from(DETAIL_WIDTH), height);
             }
             DeviceView::Categories => {
-                ui.column().w_fill().gap(16).children(|ui| self.device_categories(ui, scan));
-                ui.column().w(DETAIL_WIDTH).gap(16).children(|ui| self.device_detail(ui, scan));
+                ui.scroll().w_fill().h(height).children(|ui| {
+                    ui.column().w_fill().gap(16).pr(10).children(|ui| self.device_categories(ui, scan));
+                });
+                self.detail_panel(ui, scan, Sizing::from(DETAIL_WIDTH), height);
             }
             DeviceView::Tree => {
-                self.device_tree(ui, scan);
-                ui.column().w_fill().gap(16).children(|ui| self.device_detail(ui, scan));
+                self.device_tree(ui, scan, height);
+                self.detail_panel(ui, scan, Sizing::FILL, height);
             }
         });
     }
@@ -438,11 +443,19 @@ impl HwApp {
         });
     }
 
-    fn device_tree(&mut self, ui: &mut Ui<'_>, scan: &Scan) {
+    fn detail_panel(&self, ui: &mut Ui<'_>, scan: &Scan, width: Sizing, height: f32) {
+        ui.key(("detail", self.selected), |ui| {
+            ui.scroll().w(width).h(height).children(|ui| {
+                ui.column().w_fill().gap(16).pr(10).children(|ui| self.device_detail(ui, scan));
+            });
+        });
+    }
+
+    fn device_tree(&mut self, ui: &mut Ui<'_>, scan: &Scan, height: f32) {
         let t = ui.theme();
         let query = self.query.trim().to_string();
         let show_bridges = self.show_bridges;
-        let panel = Style::column().w(TREE_WIDTH).h(graph::HEIGHT).p(8).rounded(t.radius_lg).bg(t.surface).border(1, t.border);
+        let panel = Style::column().w(TREE_WIDTH).h(height).p(8).rounded(t.radius_lg).bg(t.surface).border(1, t.border);
         ui.container(panel).children(|ui| {
             ui.scroll().fill().children(|ui| {
                 ui.tree(&mut self.selected).children(|tree| {

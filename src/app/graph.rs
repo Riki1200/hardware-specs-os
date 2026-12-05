@@ -7,7 +7,6 @@ use super::theme::{class_color, class_icon};
 use crate::i18n;
 use crate::model::{Class, Node};
 
-pub const HEIGHT: f32 = 720.0;
 const NODE_WIDTH: f32 = 232.0;
 const NODE_HEIGHT: f32 = 54.0;
 const COLUMN: f32 = 300.0;
@@ -251,7 +250,15 @@ struct Card {
     dimmed: bool,
 }
 
-pub fn graph_view(ui: &mut Ui<'_>, root: &Node, state: &mut GraphState, selected: &mut Option<usize>, query: &str, show_bridges: bool) {
+pub fn graph_view(
+    ui: &mut Ui<'_>,
+    root: &Node,
+    state: &mut GraphState,
+    selected: &mut Option<usize>,
+    query: &str,
+    show_bridges: bool,
+    height: f32,
+) {
     let query = query.trim();
     let mut forced = if query.is_empty() { HashSet::new() } else { ancestors_of(root, &|n| n.matches(query)) };
     if let Some(selection) = *selected {
@@ -281,7 +288,7 @@ pub fn graph_view(ui: &mut Ui<'_>, root: &Node, state: &mut GraphState, selected
     let mut hovered_index = None;
 
     let radius = ui.theme().radius_lg;
-    let response = ui.canvas(Sizing::FILL, HEIGHT).rounded(radius).paint(|p| {
+    let response = ui.canvas(Sizing::FILL, height).rounded(radius).paint(|p| {
         let rect = Rect::new(0.0, 0.0, p.size().0, p.size().1);
         let local = p.response().rect();
         hovered_index = hovered_point(local).filter(|_| p.response().hovered()).and_then(|point| graph.hit(state.to_world(point)));
@@ -511,6 +518,8 @@ fn draw(
 mod tests {
     use super::*;
 
+    const HEIGHT: f32 = 720.0;
+
     fn tree() -> Node {
         let leaf = |class: Class, id: &str| Node::new(class, id);
         let mut root = leaf(Class::System, "computer");
@@ -543,7 +552,7 @@ mod tests {
 
     impl cpui::App for Harness {
         fn ui(&mut self, ui: &mut Ui<'_>) {
-            graph_view(ui, &self.root, &mut self.state, &mut self.selected, "", true);
+            graph_view(ui, &self.root, &mut self.state, &mut self.selected, "", true, HEIGHT);
         }
     }
 
