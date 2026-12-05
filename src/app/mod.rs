@@ -258,3 +258,112 @@ fn error_text(error: &SmbiosError) -> String {
         SmbiosError::Failed(reason) => t!("error-failed", reason = reason.as_str()).to_string(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::i18n::LANGUAGES;
+    use crate::testing::language_lock;
+
+    struct Screen {
+        target: cpui::Offscreen,
+        ctx: cpui::Context,
+    }
+
+    impl Screen {
+        fn new(appearance: cpui::Appearance) -> Screen {
+            let (light, dark) = theme::themes();
+            let theme = if appearance == cpui::Appearance::Light { light } else { dark };
+            Screen {
+                target: cpui::Offscreen::new(1320.0, 880.0, 1.0).expect("offscreen target"),
+                ctx: cpui::Context::new(cpui::Theme { motion: 0.0, ..theme }),
+            }
+        }
+
+        fn render(&mut self, app: &mut HwApp) -> Vec<String> {
+            for _ in 0..3 {
+                self.ctx.frame(&mut self.target, app);
+            }
+            let nodes = self.ctx.accessibility().nodes;
+            nodes.iter().flat_map(|(_, node)| [node.label(), node.value()]).flatten().map(str::to_string).collect()
+        }
+    }
+
+    fn app(language: &str, scan: Option<&Scan>) -> HwApp {
+        let mut app = HwApp::new(Settings { language: language.into(), appearance: cpui::Appearance::Dark });
+        app.started = true;
+        app.scan = scan.map(|s| Scan { root: s.root.clone(), smbios: s.smbios, count: s.count, millis: s.millis });
+        app
+    }
+
+    #[test]
+    fn renders_every_page_in_every_language() {
+        let _guard = language_lock();
+        let scan = scan::scan(None);
+        let mut screen = Screen::new(cpui::Appearance::Dark);
+        for (language, _) in LANGUAGES {
+            i18n::install(language);
+            for page in Page::ALL {
+                let mut app = app(language, Some(&scan));
+                app.page = page;
+                let labels = screen.render(&mut app);
+                let title = i18n::text(page.id());
+                assert!(labels.iter().any(|l| l == &title), "{language}: {title} missing on {page:?}");
+                if page != Page::Overview {
+                    let subtitle = i18n::text(&format!("{}.subtitle", page.id()));
+                    assert!(labels.iter().any(|l| l == &subtitle), "{language}: subtitle missing on {page:?}");
+                }
+            }
+        }
+        i18n::install(i18n::DEFAULT_LANGUAGE);
+    }
+
+    #[test]
+    fn renders_loading_error_and_empty_states() {
+        let _guard = language_lock();
+        i18n::install(i18n::DEFAULT_LANGUAGE);
+        let scan = scan::scan(None);
+        let mut screen = Screen::new(cpui::Appearance::Light);
+
+        let mut loading = app("en-US", None);
+        assert!(screen.render(&mut loading).iter().any(|l| l == &i18n::text("scanning")));
+
+        let mut failed = app("en-US", Some(&scan));
+        failed.error = Some(SmbiosError::Cancelled);
+        assert!(screen.render(&mut failed).iter().any(|l| l == &i18n::text("error-cancelled")));
+
+        for page in Page::ALL.into_iter().filter(|p| p.searchable() && *p != Page::Devices) {
+            let mut empty = app("en-US", Some(&scan));
+            empty.page = page;
+            empty.query = "no-device-matches-this-query".into();
+            assert!(screen.render(&mut empty).iter().any(|l| l == &i18n::text("empty-title")), "{page:?}");
+        }
+
+        let mut tree = app("en-US", Some(&scan));
+        tree.page = Page::Devices;
+        tree.show_bridges = true;
+        assert!(screen.render(&mut tree).iter().any(|l| l == &i18n::text("tree-select")));
+        tree.selected = scan.root.flatten().iter().find(|n| n.class == crate::model::Class::Processor).map(|n| n.idx);
+        let labels = screen.render(&mut tree);
+        assert!(!labels.iter().any(|l| l == &i18n::text("tree-select")));
+        tree.query = "cpu".into();
+        screen.render(&mut tree);
+    }
+
+    #[test]
+    fn reports_smbios_errors_in_plain_language() {
+        let _guard = language_lock();
+        i18n::install(i18n::DEFAULT_LANGUAGE);
+        assert_eq!(error_text(&SmbiosError::Cancelled), "Authentication was cancelled.");
+        let failed = error_text(&SmbiosError::Failed("permission denied".into()));
+        assert!(failed.contains("permission denied"));
+        let launch = error_text(&SmbiosError::Launch(std::io::Error::new(std::io::ErrorKind::NotFound, "pkexec missing")));
+        assert!(launch.contains("pkexec missing"));
+    }
+
+    #[test]
+    fn embeds_a_valid_window_icon() {
+        let icon = cpui::Bitmap::from_png(ICON).expect("icon decodes");
+        assert_eq!(icon.size(), (256, 256));
+    }
+}

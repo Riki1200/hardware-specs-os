@@ -247,6 +247,25 @@ pub fn bios_rom_size(s: &Structure) -> Option<u64> {
 }
 
 #[cfg(test)]
+pub fn build(kind: u8, len: u8, fields: &[(usize, &[u8])], strings: &[&str]) -> Vec<u8> {
+    let mut bytes = vec![0u8; usize::from(len)];
+    bytes[0] = kind;
+    bytes[1] = len;
+    for (offset, value) in fields {
+        bytes[*offset..*offset + value.len()].copy_from_slice(value);
+    }
+    for text in strings {
+        bytes.extend_from_slice(text.as_bytes());
+        bytes.push(0);
+    }
+    if strings.is_empty() {
+        bytes.push(0);
+    }
+    bytes.push(0);
+    bytes
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -303,5 +322,69 @@ mod tests {
         for len in 0..t.len() {
             let _ = parse(&t[..len]).iter().map(MemoryDevice::from_structure).count();
         }
+    }
+
+    #[test]
+    fn decodes_bios_capabilities_and_rom_size() {
+        let characteristics: u64 = (1 << 7) | (1 << 11) | (1 << 15) | (1 << 16);
+        let bios = build(
+            BIOS,
+            0x1A,
+            &[
+                (0x04, &[1]),
+                (0x05, &[2]),
+                (0x09, &[0xFF]),
+                (0x0A, &characteristics.to_le_bytes()),
+                (0x12, &[0x03]),
+                (0x13, &[0x09]),
+                (0x18, &32u16.to_le_bytes()),
+            ],
+            &["American Megatrends", "F12"],
+        );
+        let structures = parse(&bios);
+        let caps: Vec<&str> = bios_capabilities(&structures[0]).into_iter().map(|(k, _)| k).collect();
+        assert_eq!(caps, ["pci", "upgrade", "cdboot", "bootselect", "acpi", "usb", "biosbootspecification", "uefi"]);
+        assert_eq!(bios_rom_size(&structures[0]), Some(32 << 20));
+        assert_eq!(structures[0].string(4).as_deref(), Some("American Megatrends"));
+
+        let small = build(BIOS, 0x12, &[(0x09, &[0x0F])], &[]);
+        assert_eq!(bios_rom_size(&parse(&small)[0]), Some(1 << 20));
+        assert!(bios_capabilities(&parse(&build(BIOS, 0x0A, &[], &[]))[0]).is_empty());
+    }
+
+    #[test]
+    fn names_ecc_types_and_reads_uuids() {
+        assert_eq!(ecc_type(0x03), Some("none"));
+        assert_eq!(ecc_type(0x06), Some("multi-bit ECC"));
+        assert_eq!(ecc_type(0x02), None);
+
+        let uuid = [0x33u8, 0x22, 0x11, 0x00, 0x55, 0x44, 0x77, 0x66, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff];
+        let system = parse(&build(SYSTEM, 0x1B, &[(0x08, &uuid), (0x04, &[1])], &["To Be Filled By O.E.M."]));
+        assert_eq!(system[0].uuid(8).as_deref(), Some("00112233-4455-6677-8899-aabbccddeeff"));
+        assert_eq!(system[0].string(4), None);
+        let blank = parse(&build(SYSTEM, 0x1B, &[(0x08, &[0xff; 16])], &[]));
+        assert_eq!(blank[0].uuid(8), None);
+        assert_eq!(blank[0].string(4), None);
+    }
+
+    #[test]
+    fn decodes_extended_sizes_and_speeds() {
+        let large = build(
+            MEMORY_DEVICE,
+            0x5C,
+            &[
+                (0x0C, &0x7FFFu16.to_le_bytes()),
+                (0x1C, &(256u32 * 1024).to_le_bytes()),
+                (0x15, &0xFFFFu16.to_le_bytes()),
+                (0x54, &8800u32.to_le_bytes()),
+            ],
+            &[],
+        );
+        let module = MemoryDevice::from_structure(&parse(&large)[0]);
+        assert_eq!(module.size, Some(256 << 30));
+        assert_eq!(module.speed, Some(8800));
+
+        let kib = build(MEMORY_DEVICE, 0x28, &[(0x0C, &(0x8000u16 | 512).to_le_bytes())], &[]);
+        assert_eq!(MemoryDevice::from_structure(&parse(&kib)[0]).size, Some(512 << 10));
     }
 }

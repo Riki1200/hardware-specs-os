@@ -327,8 +327,11 @@ pub fn memory_total() -> Option<f64> {
 }
 
 fn secure_boot() -> Option<bool> {
-    let entry =
-        fs::read_dir("/sys/firmware/efi/efivars").ok()?.flatten().find(|e| e.file_name().to_string_lossy().starts_with("SecureBoot-"))?;
+    secure_boot_in(Path::new("/sys/firmware/efi/efivars"))
+}
+
+fn secure_boot_in(efivars: &Path) -> Option<bool> {
+    let entry = fs::read_dir(efivars).ok()?.flatten().find(|e| e.file_name().to_string_lossy().starts_with("SecureBoot-"))?;
     fs::read(entry.path()).ok()?.get(4).map(|&b| b == 1)
 }
 
@@ -394,5 +397,112 @@ mod tests {
         assert_eq!(scan.root.class, Class::System);
         assert_eq!(scan.count, scan.root.flatten().len());
         assert!(scan.root.flatten().iter().any(|n| n.class == Class::Processor));
+    }
+
+    fn table(parts: &[Vec<u8>]) -> Vec<Structure> {
+        smbios::parse(&parts.concat())
+    }
+
+    fn module(locator: &str, size_mib: u16, total_width: u16) -> Vec<u8> {
+        smbios::build(
+            smbios::MEMORY_DEVICE,
+            0x28,
+            &[
+                (0x08, &total_width.to_le_bytes()),
+                (0x0A, &64u16.to_le_bytes()),
+                (0x0C, &size_mib.to_le_bytes()),
+                (0x0E, &[0x09]),
+                (0x10, &[1]),
+                (0x11, &[2]),
+                (0x12, &[0x22]),
+                (0x15, &6000u16.to_le_bytes()),
+                (0x17, &[3]),
+                (0x1A, &[4]),
+                (0x1B, &[2]),
+                (0x20, &5600u16.to_le_bytes()),
+                (0x26, &1250u16.to_le_bytes()),
+            ],
+            &[locator, "BANK 0", "80AD", "HMCG88AGBUA081N"],
+        )
+    }
+
+    #[test]
+    fn builds_memory_slots_from_smbios() {
+        let array = smbios::build(
+            smbios::MEMORY_ARRAY,
+            0x17,
+            &[(0x05, &[3]), (0x06, &[0x06]), (0x07, &0x8000_0000u32.to_le_bytes()), (0x0F, &(192u64 << 30).to_le_bytes())],
+            &[],
+        );
+        let structures = table(&[module("DIMM_A1", 0, 64), module("DIMM_A2", 16384, 72), array]);
+        let memory = memory_node(&structures);
+        assert_eq!(memory.children.len(), 2);
+        assert_eq!(memory.size, Some((16u64 << 30) as f64));
+        assert_eq!(memory.capacity, Some((192u64 << 30) as f64));
+        assert_eq!(memory.config("slots"), Some("2"));
+        assert_eq!(memory.config("used_slots"), Some("1"));
+        assert_eq!(memory.config("ecc"), Some("multi-bit ECC"));
+
+        let empty = &memory.children[0];
+        assert_eq!(empty.description.as_deref(), Some("Empty slot"));
+        assert_eq!(empty.config("state"), Some("empty"));
+        assert_eq!(empty.config("slot"), Some("DIMM_A1"));
+
+        let bank = &memory.children[1];
+        assert!(bank.is_bank());
+        assert_eq!(bank.description.as_deref(), Some("DDR5 DIMM 5600 MT/s"));
+        assert_eq!(bank.vendor.as_deref(), Some("SK hynix"));
+        assert_eq!(bank.product.as_deref(), Some("HMCG88AGBUA081N"));
+        assert_eq!(bank.config("speed"), Some("6000 MT/s"));
+        assert_eq!(bank.config("configured_speed"), Some("5600 MT/s"));
+        assert_eq!(bank.config("rank"), Some("2"));
+        assert_eq!(bank.config("voltage"), Some("1.25 V"));
+        assert_eq!(bank.clock, Some(5600e6));
+        assert_eq!(bank.width, Some(64));
+        assert!(bank.caps.iter().any(|(k, _)| k == "ecc"));
+    }
+
+    #[test]
+    fn falls_back_to_the_kernel_without_smbios() {
+        let memory = memory_node(&[]);
+        assert!(memory.children.is_empty());
+        assert!(memory.size.is_some_and(|s| s > 0.0));
+        assert_eq!(memory.config("slots"), None);
+        assert!(memory_total().is_some_and(|t| t > 0.0));
+    }
+
+    #[test]
+    fn applies_processor_socket_details() {
+        let socket = smbios::build(
+            smbios::PROCESSOR,
+            0x28,
+            &[(0x04, &[1]), (0x11, &[0x80 | 11]), (0x12, &100u16.to_le_bytes()), (0x20, &[2])],
+            &["AM5", "CPU-SERIAL-1"],
+        );
+        let structures = table(&[socket]);
+        let mut cpu = Node::new(Class::Processor, "cpu");
+        apply_socket(&mut cpu, &structures[0]);
+        assert_eq!(cpu.config("socket"), Some("AM5"));
+        assert_eq!(cpu.config("voltage"), Some("1.1 V"));
+        assert_eq!(cpu.clock, Some(100e6));
+        assert_eq!(cpu.serial.as_deref(), Some("CPU-SERIAL-1"));
+    }
+
+    #[test]
+    fn names_chassis_types() {
+        assert_eq!(chassis_name(3), Some("Desktop"));
+        assert_eq!(chassis_name(10), Some("Notebook"));
+        assert_eq!(chassis_name(35), Some("Mini PC"));
+        assert_eq!(chassis_name(2), None);
+    }
+
+    #[test]
+    fn reads_secure_boot_state() {
+        let dir = crate::testing::TempDir::new();
+        assert_eq!(secure_boot_in(dir.path()), None);
+        dir.file("SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c", [6, 0, 0, 0, 1]);
+        assert_eq!(secure_boot_in(dir.path()), Some(true));
+        dir.file("SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c", [6, 0, 0, 0, 0]);
+        assert_eq!(secure_boot_in(dir.path()), Some(false));
     }
 }

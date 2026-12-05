@@ -6,6 +6,8 @@ mod live;
 mod model;
 mod scan;
 mod settings;
+#[cfg(test)]
+mod testing;
 
 use std::process::ExitCode;
 
