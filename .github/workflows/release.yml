@@ -18,8 +18,10 @@ jobs:
       matrix:
         include:
           - target: x86_64-unknown-linux-gnu
+            platform: linux-x86_64
             runner: ubuntu-22.04
           - target: aarch64-unknown-linux-gnu
+            platform: linux-arm64
             runner: ubuntu-22.04-arm
     runs-on: ${{ matrix.runner }}
     steps:
@@ -35,7 +37,7 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           [ "$GITHUB_REF_TYPE" = tag ] || version="$(git rev-parse --short HEAD)"
-          name="hardware-specs-os-${version}-${{ matrix.target }}"
+          name="hardware-specs-os-${version}-${{ matrix.platform }}"
           mkdir -p "dist/$name/packaging" "dist/$name/assets"
           cp target/release/hardware-specs-os README.md LICENSE "dist/$name/"
           cp packaging/install.sh "dist/$name/"
@@ -45,7 +47,7 @@ jobs:
           (cd dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.target }}
+          name: ${{ matrix.platform }}
           path: dist/*.tar.gz*
 
   publish:

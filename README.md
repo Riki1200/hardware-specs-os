@@ -58,14 +58,17 @@ helper tools like `lshw`, `lspci`, `dmidecode` or `udevadm`. A full scan of a ty
 
 ## Install
 
-Download the archive for your architecture (`x86_64` or `aarch64`) from the
-[latest release](https://github.com/Riki1200/hardware-specs-os/releases/latest), then:
+Download the archive for your architecture from the
+[latest release](https://github.com/Riki1200/hardware-specs-os/releases/latest):
+`linux-x86_64` for Intel and AMD PCs, or `linux-arm64` for ARM machines such as a Raspberry Pi 4/5. Then:
 
 ```sh
-tar xzf hardware-specs-os-*-linux-gnu.tar.gz
-cd hardware-specs-os-*-linux-gnu
+tar xzf hardware-specs-os-*-linux-*.tar.gz
+cd hardware-specs-os-*/
 ./install.sh
 ```
+
+The binaries need glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or later).
 
 This installs the binary to `~/.local/bin`, plus the desktop entry and icons, so the app shows up in your
 launcher. Set `PREFIX=/usr/local` (with `sudo`) for a system-wide install. To run it without installing,
@@ -172,12 +175,12 @@ docs/screenshots/  images used in this README
 
 ## Releases
 
-Pushing a tag such as `v0.2.0` runs the release workflow. It builds `x86_64` and `aarch64` binaries and
+Pushing a tag such as `v0.2.1` runs the release workflow. It builds `linux-x86_64` and `linux-arm64` binaries and
 publishes them, with SHA-256 checksums, as a GitHub release:
 
 ```sh
-git tag v0.2.0
-git push origin v0.2.0
+git tag v0.2.1
+git push origin v0.2.1
 ```
 
 ## Development
