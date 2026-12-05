@@ -1,0 +1,28 @@
+[package]
+name = "hwspecs"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.89"
+description = "A native Linux hardware inspector with a GPU-accelerated UI, built on CPUI"
+license = "Apache-2.0"
+readme = "README.md"
+keywords = ["hardware", "linux", "sysinfo", "smbios", "gui"]
+categories = ["command-line-utilities", "gui", "hardware-support"]
+
+[dependencies]
+cpui = { git = "https://github.com/DEEIX-AI/cpui", rev = "3b6677a15e038d70239e98792c002d9a9f5b075e", features = ["i18n"] }
+libc = "0.2"
+serde_json = "1"
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_qualifications = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+opt-level = 2
+lto = "fat"
+codegen-units = 1
+strip = true

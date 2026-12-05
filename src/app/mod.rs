@@ -1,0 +1,256 @@
+mod cards;
+mod export;
+mod overview;
+mod page;
+mod pages;
+mod sidebar;
+mod theme;
+mod widgets;
+
+use std::process::ExitCode;
+use std::sync::mpsc::{Receiver, channel};
+use std::time::Duration;
+
+use cpui::{App, IconName, Options, Shortcut, Style, Ui, t};
+
+use crate::i18n;
+use crate::live::Live;
+use crate::scan::{self, Scan, SmbiosError};
+use crate::settings::Settings;
+use page::Page;
+use widgets::icon_chip;
+
+const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
+
+type ScanResult = Result<(Scan, Option<Vec<u8>>), SmbiosError>;
+
+pub fn run() -> ExitCode {
+    let settings = Settings::load();
+    i18n::install(&settings.language);
+    let (light, dark) = theme::themes();
+    let options =
+        Options::new(i18n::text("app-title")).size(1320, 880).min_size(960, 640).themes(light, dark).appearance(settings.appearance);
+    match cpui::run(options, HwApp::new(settings)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("hwspecs: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+struct HwApp {
+    page: Page,
+    scan: Option<Scan>,
+    error: Option<SmbiosError>,
+    pending: Option<Receiver<ScanResult>>,
+    smbios: Option<Vec<u8>>,
+    started: bool,
+    live: Live,
+    last_sample: Duration,
+    selected: Option<usize>,
+    query: String,
+    show_bridges: bool,
+    settings: Settings,
+}
+
+impl HwApp {
+    fn new(settings: Settings) -> HwApp {
+        HwApp {
+            page: Page::Overview,
+            scan: None,
+            error: None,
+            pending: None,
+            smbios: None,
+            started: false,
+            live: Live::new(),
+            last_sample: Duration::ZERO,
+            selected: None,
+            query: String::new(),
+            show_bridges: false,
+            settings,
+        }
+    }
+
+    fn busy(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    fn start_scan(&mut self, ui: &mut Ui<'_>, elevate: bool) {
+        if self.busy() {
+            return;
+        }
+        let (sender, receiver) = channel();
+        let waker = ui.waker();
+        let cached = self.smbios.clone();
+        std::thread::spawn(move || {
+            let table = if elevate { scan::read_smbios_elevated().map(Some) } else { Ok(cached.or_else(scan::read_smbios)) };
+            let _ = sender.send(table.map(|t| (scan::scan(t.as_deref()), t)));
+            waker.wake();
+        });
+        self.pending = Some(receiver);
+        self.error = None;
+    }
+
+    fn poll(&mut self, ui: &mut Ui<'_>) {
+        let Some(result) = self.pending.as_ref().and_then(|r| r.try_recv().ok()) else {
+            return;
+        };
+        self.pending = None;
+        match result {
+            Ok((scan, table)) => {
+                ui.toast(t!("toast-scan-done"))
+                    .description(t!("toast-scan-detail", count = scan.count, millis = scan.millis as u64))
+                    .success();
+                if table.is_some() {
+                    self.smbios = table;
+                }
+                self.scan = Some(scan);
+                self.live.refresh_disks();
+            }
+            Err(error) => {
+                ui.toast(t!("toast-smbios-failed")).description(error_text(&error)).danger();
+                self.error = Some(error);
+            }
+        }
+    }
+
+    fn sample(&mut self, ui: &mut Ui<'_>) {
+        let now = ui.elapsed();
+        if now.saturating_sub(self.last_sample) >= SAMPLE_INTERVAL {
+            self.last_sample = now;
+            self.live.sample();
+        }
+        ui.request_repaint_after(SAMPLE_INTERVAL);
+    }
+
+    fn shortcuts(&mut self, ui: &mut Ui<'_>, scan: Option<&Scan>) {
+        if ui.shortcut_pressed(Shortcut::command('r')) {
+            self.start_scan(ui, false);
+        }
+        if ui.shortcut_pressed(Shortcut::command('e'))
+            && let Some(scan) = scan
+        {
+            self.export_json(ui, scan);
+        }
+    }
+
+    fn export_json(&self, ui: &mut Ui<'_>, scan: &Scan) {
+        match export::write_json(&scan.root, &self.live.hostname) {
+            Ok(path) => drop(ui.toast(t!("toast-exported")).description(path.display().to_string()).success()),
+            Err(error) => drop(ui.toast(t!("toast-export-failed")).description(error.to_string()).danger()),
+        }
+    }
+
+    fn header(&mut self, ui: &mut Ui<'_>, scan: Option<&Scan>) {
+        let page = self.page;
+        ui.row().w_fill().gap(16).items_center().children(|ui| {
+            icon_chip(ui, page.icon(), page.color(), 24.0);
+            ui.column().w_fill().gap(2).children(|ui| {
+                ui.title(t!(page.id()));
+                let subtitle = match page {
+                    Page::Overview => format!("{} · {}", self.live.os, self.live.kernel),
+                    _ => i18n::text(&format!("{}.subtitle", page.id())),
+                };
+                ui.text(subtitle).muted();
+            });
+            if self.busy() {
+                ui.spinner();
+            }
+            let refresh = ui.button(t!("action-rescan")).icon(IconName::Refresh).outline().disabled(self.busy());
+            if refresh.tooltip(t!("action-rescan.tooltip")).clicked() {
+                self.start_scan(ui, false);
+            }
+            if let Some(scan) = scan {
+                if !scan.smbios {
+                    let read = ui.button(t!("action-smbios")).icon(IconName::Key).primary().disabled(self.busy());
+                    if read.tooltip(t!("action-smbios.tooltip")).clicked() {
+                        self.start_scan(ui, true);
+                    }
+                }
+                self.more_menu(ui, scan);
+            }
+        });
+        if page.searchable() && scan.is_some() {
+            ui.text_input(&mut self.query).placeholder(t!("search-placeholder")).icon(IconName::Search);
+        }
+    }
+
+    fn more_menu(&mut self, ui: &mut Ui<'_>, scan: &Scan) {
+        let more = ui.button(t!("action-more")).icon(IconName::Menu).outline().icon_only().tooltip(t!("action-more")).response();
+        ui.dropdown_menu(&more).children(|ui| {
+            if ui.menu_item(t!("action-copy")).icon(IconName::Copy).clicked() {
+                ui.copy_text(export::summary(&scan.root, &self.live));
+                ui.toast(t!("toast-copied"));
+            }
+            if ui.menu_item(t!("action-export")).icon(IconName::Download).shortcut(Shortcut::command('e')).clicked() {
+                self.export_json(ui, scan);
+            }
+        });
+    }
+
+    fn body(&mut self, ui: &mut Ui<'_>, scan: Option<&Scan>) {
+        if let Some(error) = &self.error {
+            ui.alert(error_text(error)).title(t!("alert-smbios-failed")).danger();
+        }
+        let Some(scan) = scan else {
+            ui.column().w_fill().gap(12).children(|ui| {
+                ui.row().gap(10).items_center().children(|ui| {
+                    ui.spinner();
+                    ui.text(t!("scanning")).muted();
+                });
+                let radius = ui.theme().radius_lg;
+                for _ in 0..3 {
+                    ui.skeleton().h(110).rounded(radius);
+                }
+            });
+            return;
+        };
+        if !scan.smbios && matches!(self.page, Page::Memory | Page::System) {
+            ui.alert(t!("alert-partial")).title(t!("alert-partial.title"));
+        }
+        match self.page {
+            Page::Overview => self.overview(ui, scan),
+            Page::Processor => self.processor(ui, scan),
+            Page::Memory => self.memory(ui, scan),
+            Page::Graphics => self.graphics(ui, scan),
+            Page::Storage => self.storage(ui, scan),
+            Page::Network => self.network(ui, scan),
+            Page::Devices => self.devices(ui, scan),
+            page @ (Page::Audio | Page::Peripherals | Page::System) => self.listing(ui, scan, page),
+        }
+    }
+}
+
+impl App for HwApp {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        if !self.started {
+            self.started = true;
+            self.start_scan(ui, false);
+        }
+        self.poll(ui);
+        self.sample(ui);
+        let scan = self.scan.take();
+        self.shortcuts(ui, scan.as_ref());
+        let border = ui.theme().border;
+        ui.row().fill().children(|ui| {
+            self.sidebar(ui, scan.as_ref());
+            ui.container(Style::default().w(1).h_fill().bg(border));
+            ui.scroll().fill().children(|ui| {
+                ui.column().w_fill().px(36).py(28).gap(24).children(|ui| {
+                    self.header(ui, scan.as_ref());
+                    self.body(ui, scan.as_ref());
+                });
+            });
+        });
+        self.scan = scan;
+    }
+}
+
+fn error_text(error: &SmbiosError) -> String {
+    match error {
+        SmbiosError::Cancelled => i18n::text("error-cancelled"),
+        SmbiosError::Launch(e) => t!("error-launch", reason = e.to_string()).to_string(),
+        SmbiosError::Failed(reason) => t!("error-failed", reason = reason.as_str()).to_string(),
+    }
+}

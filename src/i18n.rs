@@ -1,0 +1,89 @@
+use cpui::i18n::Translations;
+use cpui::t;
+
+pub const DEFAULT_LANGUAGE: &str = "en-US";
+
+pub const LANGUAGES: [(&str, &str); 6] = [
+    ("en-US", "English"),
+    ("es-ES", "Español"),
+    ("pt-BR", "Português"),
+    ("fr-FR", "Français"),
+    ("de-DE", "Deutsch"),
+    ("zh-CN", "简体中文"),
+];
+
+pub fn translations() -> Translations {
+    Translations::new()
+        .add("en-US", include_str!("../locales/en-US.ftl"))
+        .add("es-ES", include_str!("../locales/es-ES.ftl"))
+        .add("pt-BR", include_str!("../locales/pt-BR.ftl"))
+        .add("fr-FR", include_str!("../locales/fr-FR.ftl"))
+        .add("de-DE", include_str!("../locales/de-DE.ftl"))
+        .add("zh-CN", include_str!("../locales/zh-CN.ftl"))
+}
+
+pub fn install(language: &str) {
+    translations().install();
+    if !cpui::i18n::set_language(language) {
+        cpui::i18n::set_language(DEFAULT_LANGUAGE);
+    }
+}
+
+pub fn text(id: &str) -> String {
+    t!(id).to_string()
+}
+
+fn lookup(id: &str) -> Option<String> {
+    let text = t!(id).to_string();
+    (text != id).then_some(text)
+}
+
+fn slug(text: &str) -> String {
+    let mut slug = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_ascii_alphanumeric() {
+            slug.push(c.to_ascii_lowercase());
+        } else if !slug.ends_with('-') {
+            slug.push('-');
+        }
+    }
+    slug.trim_matches('-').to_string()
+}
+
+fn translated(prefix: &str, text: &str) -> String {
+    lookup(&format!("{prefix}-{}", slug(text))).unwrap_or_else(|| text.to_string())
+}
+
+pub fn description(text: &str) -> String {
+    translated("d", text)
+}
+
+pub fn config_label(key: &str) -> String {
+    translated("cfg", key)
+}
+
+pub fn value(text: &str) -> String {
+    translated("v", text)
+}
+
+pub fn class_name(class: crate::model::Class) -> String {
+    translated("class", class.as_str())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn translations_are_complete_and_valid() {
+        assert_eq!(translations().check(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn slugs_are_valid_message_ids() {
+        assert_eq!(slug("L1 data cache"), "l1-data-cache");
+        assert_eq!(slug("mount.fstype"), "mount-fstype");
+        assert_eq!(slug("USB audio/video device"), "usb-audio-video-device");
+        assert_eq!(slug("  Swap space "), "swap-space");
+    }
+}

@@ -1,0 +1,21 @@
+mod app;
+mod cli;
+mod format;
+mod i18n;
+mod live;
+mod model;
+mod scan;
+mod settings;
+
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    match cli::parse(std::env::args().skip(1)) {
+        Ok(cli::Command::Gui) => app::run(),
+        Ok(command) => cli::run(command),
+        Err(message) => {
+            eprintln!("hwspecs: {message}\n\n{}", cli::USAGE);
+            ExitCode::from(2)
+        }
+    }
+}
