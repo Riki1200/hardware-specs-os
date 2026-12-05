@@ -1,0 +1,22 @@
+[Desktop Entry]
+Type=Application
+Name=Hardware Specs
+GenericName=Hardware Information
+GenericName[es]=Información del hardware
+GenericName[pt_BR]=Informações do hardware
+GenericName[fr]=Informations matérielles
+GenericName[de]=Hardware-Informationen
+GenericName[zh_CN]=硬件信息
+Comment=Inspect your computer's hardware and live usage
+Comment[es]=Consulta el hardware de tu equipo y su uso en vivo
+Comment[pt_BR]=Veja o hardware do seu computador e o uso em tempo real
+Comment[fr]=Examinez le matériel de votre ordinateur et son utilisation en direct
+Comment[de]=Hardware des Computers und Live-Auslastung anzeigen
+Comment[zh_CN]=查看计算机硬件与实时使用情况
+Exec=hardware-specs-os
+Icon=hardware-specs-os
+Terminal=false
+Categories=System;Monitor;
+Keywords=hardware;cpu;memory;ram;gpu;disk;smbios;sysinfo;lshw;
+StartupNotify=true
+StartupWMClass=hardware-specs-os

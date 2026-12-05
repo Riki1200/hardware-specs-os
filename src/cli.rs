@@ -4,7 +4,7 @@ use std::process::ExitCode;
 use crate::scan;
 
 pub const USAGE: &str = "\
-Usage: hwspecs [OPTION]
+Usage: hardware-specs-os [OPTION]
 
 Options:
   (none)           open the graphical interface
@@ -49,7 +49,7 @@ pub fn run(command: Command) -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("hwspecs: {e}");
+            eprintln!("hardware-specs-os: {e}");
             ExitCode::FAILURE
         }
     }

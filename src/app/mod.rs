@@ -21,6 +21,7 @@ use page::Page;
 use widgets::icon_chip;
 
 const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
+const ICON: &[u8] = include_bytes!("../../assets/icons/png/256.png");
 
 type ScanResult = Result<(Scan, Option<Vec<u8>>), SmbiosError>;
 
@@ -28,12 +29,15 @@ pub fn run() -> ExitCode {
     let settings = Settings::load();
     i18n::install(&settings.language);
     let (light, dark) = theme::themes();
-    let options =
+    let mut options =
         Options::new(i18n::text("app-title")).size(1320, 880).min_size(960, 640).themes(light, dark).appearance(settings.appearance);
+    if let Ok(icon) = cpui::Bitmap::from_png(ICON) {
+        options = options.icon(icon);
+    }
     match cpui::run(options, HwApp::new(settings)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("hwspecs: {error}");
+            eprintln!("hardware-specs-os: {error}");
             ExitCode::FAILURE
         }
     }

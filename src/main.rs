@@ -14,7 +14,7 @@ fn main() -> ExitCode {
         Ok(cli::Command::Gui) => app::run(),
         Ok(command) => cli::run(command),
         Err(message) => {
-            eprintln!("hwspecs: {message}\n\n{}", cli::USAGE);
+            eprintln!("hardware-specs-os: {message}\n\n{}", cli::USAGE);
             ExitCode::from(2)
         }
     }

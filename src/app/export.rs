@@ -47,7 +47,7 @@ pub fn write_json(root: &Node, hostname: &str) -> io::Result<PathBuf> {
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let dir = download_dir().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no home directory"))?;
     fs::create_dir_all(&dir)?;
-    let path = dir.join(format!("hwspecs-{hostname}-{stamp}.json"));
+    let path = dir.join(format!("hardware-specs-os-{hostname}-{stamp}.json"));
     fs::write(&path, json)?;
     Ok(path)
 }

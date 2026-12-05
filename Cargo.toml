@@ -1,16 +1,17 @@
 [package]
-name = "hwspecs"
+name = "hardware-specs-os"
 version = "0.2.0"
 edition = "2024"
 rust-version = "1.89"
 description = "A native Linux hardware inspector with a GPU-accelerated UI, built on CPUI"
 license = "Apache-2.0"
 readme = "README.md"
+repository = "https://github.com/Riki1200/hardware-specs-os"
 keywords = ["hardware", "linux", "sysinfo", "smbios", "gui"]
 categories = ["command-line-utilities", "gui", "hardware-support"]
 
 [dependencies]
-cpui = { git = "https://github.com/DEEIX-AI/cpui", rev = "3b6677a15e038d70239e98792c002d9a9f5b075e", features = ["i18n"] }
+cpui = { git = "https://github.com/DEEIX-AI/cpui", rev = "3b6677a15e038d70239e98792c002d9a9f5b075e", features = ["i18n", "png"] }
 libc = "0.2"
 serde_json = "1"
 

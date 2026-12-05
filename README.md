@@ -1,9 +1,19 @@
-# hwspecs
+<p align="center">
+  <img src="assets/icons/hardware-specs-os.svg" width="128" height="128" alt="Hardware Specs OS icon">
+</p>
+
+<h1 align="center">hardware-specs-os</h1>
+
+<p align="center">
+  <a href="https://github.com/Riki1200/hardware-specs-os/actions/workflows/ci.yml"><img src="https://github.com/Riki1200/hardware-specs-os/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/Riki1200/hardware-specs-os/releases/latest"><img src="https://img.shields.io/github/v/release/Riki1200/hardware-specs-os" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License"></a>
+</p>
 
 A native hardware inspector for Linux with a fast, GPU-accelerated interface built on
 [CPUI](https://github.com/DEEIX-AI/cpui).
 
-hwspecs reads everything straight from the kernel (`/sys`, `/proc`, udev and SMBIOS), so it needs no
+hardware-specs-os reads everything straight from the kernel (`/sys`, `/proc`, udev and SMBIOS), so it needs no
 helper tools like `lshw`, `lspci`, `dmidecode` or `udevadm`. A full scan of a typical desktop takes about
 300 ms.
 
@@ -32,19 +42,36 @@ helper tools like `lshw`, `lspci`, `dmidecode` or `udevadm`. A full scan of a ty
 - Rust 1.89 or newer.
 - `pkexec` (polkit) for the optional SMBIOS read.
 
+## Install
+
+Download the archive for your architecture (`x86_64` or `aarch64`) from the
+[latest release](https://github.com/Riki1200/hardware-specs-os/releases/latest), then:
+
+```sh
+tar xzf hardware-specs-os-*-linux-gnu.tar.gz
+cd hardware-specs-os-*-linux-gnu
+./install.sh
+```
+
+This installs the binary to `~/.local/bin`, plus the desktop entry and icons, so the app shows up in your
+launcher. Set `PREFIX=/usr/local` (with `sudo`) for a system-wide install. To run it without installing,
+just start `./hardware-specs-os`.
+
+From source, `packaging/install.sh` does the same after `cargo build --release`.
+
 ## Build and run
 
 ```sh
 cargo run --release
 ```
 
-The binary ends up at `target/release/hwspecs` and can be copied anywhere: the PCI and USB name
+The binary ends up at `target/release/hardware-specs-os` and can be copied anywhere: the PCI and USB name
 databases are embedded in it.
 
 ## Command line
 
 ```text
-Usage: hwspecs [OPTION]
+Usage: hardware-specs-os [OPTION]
 
 Options:
   (none)           open the graphical interface
@@ -55,7 +82,7 @@ Options:
   -h, --help       print this help
 ```
 
-`hwspecs --json` uses the same schema as `lshw -json`, so existing scripts that parse that output keep
+`hardware-specs-os --json` uses the same schema as `lshw -json`, so existing scripts that parse that output keep
 working.
 
 ## How it works
@@ -75,8 +102,8 @@ working.
 ### Reading SMBIOS
 
 Memory modules, empty slots and some firmware details only exist in the SMBIOS table, which the kernel
-exposes to root alone. hwspecs never runs as root by default. Clicking **Read SMBIOS** runs
-`pkexec hwspecs --dump-smbios`, which copies the table to stdout and exits. The interface then parses it
+exposes to root alone. hardware-specs-os never runs as root by default. Clicking **Read SMBIOS** runs
+`pkexec hardware-specs-os --dump-smbios`, which copies the table to stdout and exits. The interface then parses it
 as your regular user and keeps it in memory for later rescans.
 
 ## Languages
@@ -98,8 +125,8 @@ Device descriptions, property names and values come from the scanner in English 
 
 ## Settings
 
-Language and appearance are saved to `$XDG_CONFIG_HOME/hwspecs/settings.conf`
-(`~/.config/hwspecs/settings.conf` by default).
+Language and appearance are saved to `$XDG_CONFIG_HOME/hardware-specs-os/settings.conf`
+(`~/.config/hardware-specs-os/settings.conf` by default).
 
 ## Keyboard shortcuts
 
@@ -123,6 +150,30 @@ src/
   app/             interface: pages, cards, widgets, sidebar and theme
 locales/           Fluent translations
 data/              embedded pci.ids and usb.ids
+assets/icons/      application icon in every size and variant
+packaging/         desktop entry and install script
+.github/workflows/ CI and release builds
+```
+
+## Icon
+
+The icon lives in [`assets/icons`](assets/icons) in several forms, so it adapts to each environment:
+
+| File | Use |
+| --- | --- |
+| `hardware-specs-os.svg` | Full-color scalable icon for app launchers |
+| `hardware-specs-os-symbolic.svg` | Monochrome `currentColor` icon that follows the light or dark theme (panels, GNOME) |
+| `adaptive/background.svg`, `adaptive/foreground.svg` | Adaptive layers with a safe zone, for launchers that mask icons into circles or squircles |
+| `png/16.png` to `png/512.png` | Raster sizes for the hicolor theme. The 256 px one is also embedded as the window icon |
+
+## Releases
+
+Pushing a tag such as `v0.2.0` runs the release workflow. It builds `x86_64` and `aarch64` binaries and
+publishes them, with SHA-256 checksums, as a GitHub release:
+
+```sh
+git tag v0.2.0
+git push origin v0.2.0
 ```
 
 ## Development
