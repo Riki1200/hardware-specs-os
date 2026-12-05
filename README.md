@@ -28,26 +28,33 @@ helper tools like `lshw`, `lspci`, `dmidecode` or `udevadm`. A full scan of a ty
 | ![Storage](docs/screenshots/storage.png) | ![Graphics](docs/screenshots/graphics.png) |
 | **All devices** | **Light theme** |
 | ![All devices](docs/screenshots/devices.png) | ![Light theme](docs/screenshots/overview-light.png) |
-| **Device graph** | **Spanish interface** |
-| ![Device graph](docs/screenshots/devices-graph.png) | ![Spanish interface](docs/screenshots/overview-es.png) |
+| **Device graph** | **Devices by category** |
+| ![Device graph](docs/screenshots/devices-graph.png) | ![Devices by category](docs/screenshots/devices-categories.png) |
+| **Instruction set extensions** | **Spanish interface** |
+| ![Instruction set extensions](docs/screenshots/processor-extensions.png) | ![Spanish interface](docs/screenshots/overview-es.png) |
 
 ## Features
 
-- **Overview**: machine model, OS, kernel, uptime and load, plus live gauges for CPU, RAM, temperatures and
-  the root disk, and quick links to every component.
-- **Processor**: per-thread load and frequency bars, usage history, the cache hierarchy and every CPU flag.
-- **Memory**: installed, usable and maximum capacity, a visual map of the DIMM slots with the module in
-  each one, and live RAM and swap usage.
-- **Graphics**: GPUs with PCIe link, VRAM and driver, GPU temperature, and connected monitors decoded from
-  EDID (size, resolution, refresh rate, manufacture date).
-- **Storage**: every drive with a partition map colored by file system, mount points and free space, and
-  the controllers behind them.
-- **Network**: adapters with MAC, IP addresses, link speed, driver and firmware, plus live download and
-  upload charts.
-- **Audio, Peripherals and System**: sound cards, USB devices and their inputs, batteries (including
-  wireless mice and keyboards), motherboard, firmware, Secure Boot and boot mode.
+- **Overview**: machine model, OS, kernel, uptime and load, live gauges for CPU, RAM, temperatures and
+  the root disk, donut charts of the hardware by category and by connection (PCIe, USB, Bluetooth, ...),
+  and quick links to every component.
+- **Processor**: per-thread load and frequency bars, usage history, the cache hierarchy, and every CPU flag
+  sorted by purpose (vector/SIMD, cryptography, security, virtualization, power, memory, monitoring) with
+  a chart and a short explanation of each group.
+- **Memory**: installed, usable and maximum capacity, a visual map of the DIMM slots, and a chart of how RAM
+  is split between applications, cache and free memory.
+- **Graphics**: graphics cards and monitors in separate sections, with PCIe link, VRAM, driver, GPU
+  temperature and EDID details (size, resolution, refresh rate, manufacture date).
+- **Storage**: capacity by file system and space in use, drives grouped by type (NVMe, SSD, HDD, removable),
+  partition maps, mount points and the controllers behind them.
+- **Network**: totals for adapters, connections, IP addresses and live traffic, with adapters grouped into
+  Ethernet and wireless.
+- **Audio**: sound devices grouped into onboard, HDMI/DisplayPort and USB audio, with their jacks.
+- **Peripherals**: charts by type and by connection, and sections for keyboards, mice, game controllers,
+  wireless and Bluetooth, batteries, hubs, and buttons and ports.
+- **System**: motherboard, firmware, Secure Boot and boot mode.
 - **All devices**: the complete hardware tree with search and an option to hide bridges and buses, shown
-  either as a classic tree or as an interactive graph. In the graph you can drag to pan, use `Ctrl` + scroll
+  as a classic tree, an interactive graph, or grouped by category with charts and filters. In the graph you can drag to pan, use `Ctrl` + scroll
   to zoom, click a device to see its details, and expand or collapse branches with the `+N` badges or a
   double-click.
 - Search on every page, copy a plain-text summary, and export the tree as JSON (`Ctrl+E`).
@@ -145,7 +152,7 @@ Device descriptions, property names and values come from the scanner in English 
 
 ## Settings
 
-Language, appearance and the device view (tree or graph) are saved to `$XDG_CONFIG_HOME/hardware-specs-os/settings.conf`
+Language, appearance and the device view (tree, graph or categories) are saved to `$XDG_CONFIG_HOME/hardware-specs-os/settings.conf`
 (`~/.config/hardware-specs-os/settings.conf` by default).
 
 ## Keyboard shortcuts
@@ -178,12 +185,12 @@ docs/screenshots/  images used in this README
 
 ## Releases
 
-Pushing a tag such as `v0.2.2` runs the release workflow. It builds `linux-x86_64` and `linux-arm64` binaries and
+Pushing a tag such as `v0.3.0` runs the release workflow. It builds `linux-x86_64` and `linux-arm64` binaries and
 publishes them, with SHA-256 checksums, as a GitHub release:
 
 ```sh
-git tag v0.2.2
-git push origin v0.2.2
+git tag v0.3.0
+git push origin v0.3.0
 ```
 
 ## Development

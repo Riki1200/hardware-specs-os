@@ -2,6 +2,8 @@ use cpui::{IconName, Style, TreeUi, Ui, t};
 
 use super::HwApp;
 use super::cards::{device_card, device_grid, empty_state, section_title, stat_tile, temperature_color};
+use super::categories::{DiskKind, FlagGroup, NetworkKind, group_by};
+use super::charts::{Breakdown, Slice, breakdown, count, group_header};
 use super::graph::{self, ZOOM_STEP, graph_view};
 use super::page::Page;
 use super::theme::{self, class_icon, filesystem_color};
@@ -17,7 +19,7 @@ const TREE_WIDTH: f32 = 440.0;
 const DETAIL_WIDTH: f32 = 400.0;
 
 impl HwApp {
-    fn filtered<'a>(&self, scan: &'a Scan, page: Page) -> Vec<&'a Node> {
+    pub(super) fn filtered<'a>(&self, scan: &'a Scan, page: Page) -> Vec<&'a Node> {
         let query = self.query.trim();
         scan.root.flatten().into_iter().filter(|n| page.includes(n) && (query.is_empty() || n.matches(query))).collect()
     }
@@ -60,6 +62,9 @@ impl HwApp {
                 ui.text(text).text_sm().muted();
             });
         });
+        if let Some(cpu) = scan.root.flatten().into_iter().find(|n| n.class == Class::Processor && !n.caps.is_empty()) {
+            flag_groups(ui, cpu, self.query.trim());
+        }
         device_grid(ui, &self.filtered(scan, Page::Processor), Page::Processor.icon());
     }
 
@@ -106,15 +111,30 @@ impl HwApp {
             });
         }
 
-        ui.card().children(|ui| {
-            ui.row().w_fill().items_center().gap(28).children(|ui| {
-                let used = live.memory_fraction();
-                ring(ui, "memory-detail", used, format!("{:.0}%", used * 100.0), i18n::text("gauge-ram"), theme::MEMORY);
-                ui.column().w_fill().gap(12).children(|ui| {
-                    usage_row(ui, &i18n::text("gauge-ram"), live.memory_used, live.memory_total, theme::MEMORY);
-                    usage_row(ui, &i18n::text("memory-swap"), live.swap_used, live.swap_total, theme::SYSTEM);
-                    sparkline(ui, &[Series { values: &live.memory_history, color: theme::MEMORY }], HISTORY, Some(1.0), 70.0);
-                });
+        ui.grid(440).w_fill().gap(16).children(|ui| {
+            let slices = [
+                Slice::new(i18n::text("memory-used"), live.memory_used, theme::MEMORY),
+                Slice::new(i18n::text("memory-cache"), live.memory_cache(), theme::CPU),
+                Slice::new(i18n::text("memory-free"), live.memory_free, theme::INTERCONNECT),
+            ];
+            breakdown(
+                ui,
+                Breakdown {
+                    title: i18n::text("memory-composition"),
+                    icon: IconName::Layers,
+                    color: theme::MEMORY,
+                    slices: &slices,
+                    center: format!("{:.0}%", live.memory_fraction() * 100.0),
+                    caption: i18n::text("chart-in-use"),
+                    format: &|v| format::bytes(v),
+                    interactive: false,
+                },
+            );
+            ui.card().children(|ui| {
+                ui.heading(t!("chart-memory"));
+                usage_row(ui, &i18n::text("gauge-ram"), live.memory_used, live.memory_total, theme::MEMORY);
+                usage_row(ui, &i18n::text("memory-swap"), live.swap_used, live.swap_total, theme::SYSTEM);
+                sparkline(ui, &[Series { values: &live.memory_history, color: theme::MEMORY }], HISTORY, Some(1.0), 90.0);
             });
         });
         let cards: Vec<&Node> = self.filtered(scan, Page::Memory).into_iter().filter(|n| n.size.is_some()).collect();
@@ -140,7 +160,19 @@ impl HwApp {
                 });
             });
         }
-        device_grid(ui, &self.filtered(scan, Page::Graphics), Page::Graphics.icon());
+        let nodes = self.filtered(scan, Page::Graphics);
+        if nodes.is_empty() {
+            empty_state(ui, Page::Graphics.icon());
+            return;
+        }
+        let gpus: Vec<&Node> = nodes.iter().copied().filter(|n| n.class == Class::Display).collect();
+        let monitors: Vec<&Node> = nodes.into_iter().filter(|n| n.class == Class::Monitor).collect();
+        for (key, icon, members) in [("graphics-gpus", IconName::Cpu, gpus), ("graphics-monitors", IconName::Monitor, monitors)] {
+            if !members.is_empty() {
+                group_header(ui, icon, theme::GRAPHICS, i18n::text(key), members.len());
+                device_grid(ui, &members, icon);
+            }
+        }
     }
 
     pub(super) fn storage(&self, ui: &mut Ui<'_>, scan: &Scan) {
@@ -151,19 +183,68 @@ impl HwApp {
             return;
         }
         if !disks.is_empty() {
-            section_title(ui, t!("storage-drives"));
-            ui.grid(520).w_fill().gap(16).children(|ui| {
-                for disk in &disks {
-                    let controller = find_parent(&scan.root, disk.idx).filter(|p| p.class == Class::Storage);
-                    ui.key(disk.idx, |ui| self.disk_card(ui, disk, controller));
-                }
-            });
+            self.storage_summary(ui, &disks);
+            for (kind, members) in group_by(disks.iter().copied(), DiskKind::of) {
+                group_header(ui, kind.icon(), theme::STORAGE, i18n::text(kind.id()), members.len());
+                ui.grid(520).w_fill().gap(16).children(|ui| {
+                    for disk in members {
+                        let controller = find_parent(&scan.root, disk.idx).filter(|p| p.class == Class::Storage);
+                        ui.key(disk.idx, |ui| self.disk_card(ui, disk, controller));
+                    }
+                });
+            }
         }
         let controllers: Vec<&Node> = nodes.into_iter().filter(|n| n.class == Class::Storage).collect();
         if !controllers.is_empty() {
-            section_title(ui, t!("storage-controllers"));
+            group_header(ui, IconName::Database, theme::STORAGE, t!("storage-controllers"), controllers.len());
             device_grid(ui, &controllers, Page::Storage.icon());
         }
+    }
+
+    fn storage_summary(&self, ui: &mut Ui<'_>, disks: &[&Node]) {
+        let filesystems = filesystem_slices(disks);
+        let capacity: f64 = disks.iter().filter_map(|d| d.size).sum();
+        let mut seen = Vec::new();
+        let (mut used, mut size) = (0.0, 0.0);
+        for disk in &self.live.disks {
+            if !seen.contains(&&disk.source) {
+                seen.push(&disk.source);
+                used += disk.used;
+                size += disk.size;
+            }
+        }
+        let space = [
+            Slice::new(i18n::text("storage-used"), used, theme::STORAGE),
+            Slice::new(i18n::text("storage-free"), (size - used).max(0.0), theme::INTERCONNECT),
+        ];
+        ui.grid(440).w_fill().gap(16).children(|ui| {
+            breakdown(
+                ui,
+                Breakdown {
+                    title: i18n::text("storage-by-filesystem"),
+                    icon: IconName::HardDrive,
+                    color: theme::STORAGE,
+                    slices: &filesystems,
+                    center: format::bytes(capacity),
+                    caption: i18n::text("storage-total"),
+                    format: &|v| format::bytes(v),
+                    interactive: false,
+                },
+            );
+            breakdown(
+                ui,
+                Breakdown {
+                    title: i18n::text("storage-space"),
+                    icon: IconName::FolderOpen,
+                    color: theme::STORAGE,
+                    slices: &space,
+                    center: super::charts::percent(used, size),
+                    caption: i18n::text("chart-in-use"),
+                    format: &|v| format::bytes(v),
+                    interactive: false,
+                },
+            );
+        });
     }
 
     fn disk_card(&self, ui: &mut Ui<'_>, disk: &Node, controller: Option<&Node>) {
@@ -241,6 +322,26 @@ impl HwApp {
             empty_state(ui, Page::Network.icon());
             return;
         }
+        let connected = adapters.iter().filter(|a| a.config("link") == Some("yes")).count();
+        let addresses: usize = adapters.iter().filter_map(|a| a.config("ip")).map(|ip| ip.split(", ").count()).sum();
+        let (down, up) = adapters
+            .iter()
+            .filter_map(|a| a.logicalname.iter().find_map(|name| self.live.traffic.get(name)))
+            .fold((0.0, 0.0), |(d, u), t| (d + t.rx_rate, u + t.tx_rate));
+        ui.grid(180).w_fill().gap(16).children(|ui| {
+            stat_tile(ui, i18n::text("net-adapters"), adapters.len().to_string(), theme::NETWORK);
+            stat_tile(ui, i18n::text("net-connected"), format!("{connected} / {}", adapters.len()), theme::NETWORK);
+            stat_tile(ui, i18n::text("net-addresses"), addresses.to_string(), theme::NETWORK);
+            stat_tile(ui, i18n::text("net-download"), format::rate(down), theme::DOWNLOAD);
+            stat_tile(ui, i18n::text("net-upload"), format::rate(up), theme::UPLOAD);
+        });
+        for (kind, members) in group_by(adapters.iter().copied(), NetworkKind::of) {
+            group_header(ui, kind.icon(), theme::NETWORK, i18n::text(kind.id()), members.len());
+            self.adapter_grid(ui, &members);
+        }
+    }
+
+    fn adapter_grid(&self, ui: &mut Ui<'_>, adapters: &[&Node]) {
         ui.grid(460).w_fill().gap(16).children(|ui| {
             for adapter in adapters {
                 let traffic = adapter.logicalname.iter().find_map(|name| self.live.traffic.get(name));
@@ -270,14 +371,18 @@ impl HwApp {
 
     pub(super) fn devices(&mut self, ui: &mut Ui<'_>, scan: &Scan) {
         self.devices_toolbar(ui, scan);
-        let graph_mode = self.settings.device_view == DeviceView::Graph;
-        ui.row().w_fill().gap(20).items_start().children(|ui| {
-            if graph_mode {
+        ui.row().w_fill().gap(20).items_start().children(|ui| match self.settings.device_view {
+            DeviceView::Graph => {
                 ui.column().w_fill().children(|ui| {
                     graph_view(ui, &scan.root, &mut self.graph, &mut self.selected, &self.query, self.show_bridges);
                 });
                 ui.column().w(DETAIL_WIDTH).gap(16).children(|ui| self.device_detail(ui, scan));
-            } else {
+            }
+            DeviceView::Categories => {
+                ui.column().w_fill().gap(16).children(|ui| self.device_categories(ui, scan));
+                ui.column().w(DETAIL_WIDTH).gap(16).children(|ui| self.device_detail(ui, scan));
+            }
+            DeviceView::Tree => {
                 self.device_tree(ui, scan);
                 ui.column().w_fill().gap(16).children(|ui| self.device_detail(ui, scan));
             }
@@ -290,6 +395,7 @@ impl HwApp {
             let changed = ui.toggle_group(&mut view).children(|group| {
                 group.item(DeviceView::Tree, t!("view-tree")).icon(IconName::ListTree);
                 group.item(DeviceView::Graph, t!("view-graph")).icon(IconName::Diagram);
+                group.item(DeviceView::Categories, t!("view-categories")).icon(IconName::Modules);
             });
             if changed && let Some(view) = view {
                 self.settings.device_view = view;
@@ -360,6 +466,91 @@ impl HwApp {
             }
         }
     }
+}
+
+fn flag_groups(ui: &mut Ui<'_>, cpu: &Node, query: &str) {
+    let query = query.to_lowercase();
+    let flags = cpu.caps.iter().filter(|(key, description)| {
+        query.is_empty() || key.to_lowercase().contains(&query) || description.to_lowercase().contains(&query)
+    });
+    let mut groups: Vec<(FlagGroup, Vec<&(String, String)>)> = FlagGroup::ALL.iter().map(|g| (*g, Vec::new())).collect();
+    for flag in flags {
+        let group = FlagGroup::of(&flag.0);
+        if let Some((_, members)) = groups.iter_mut().find(|(g, _)| *g == group) {
+            members.push(flag);
+        }
+    }
+    groups.retain(|(_, members)| !members.is_empty());
+    if groups.is_empty() {
+        return;
+    }
+    let total: usize = groups.iter().map(|(_, m)| m.len()).sum();
+    let slices: Vec<Slice> = groups.iter().map(|(g, m)| Slice::new(i18n::text(g.id()), m.len() as f64, g.color())).collect();
+    section_title(ui, t!("flags-title"));
+    ui.grid(420).w_fill().gap(16).children(|ui| {
+        breakdown(
+            ui,
+            Breakdown {
+                title: i18n::text("flags-overview"),
+                icon: IconName::Modules,
+                color: theme::CPU,
+                slices: &slices,
+                center: total.to_string(),
+                caption: i18n::text("flags-caption"),
+                format: &count,
+                interactive: false,
+            },
+        );
+        for (group, members) in &groups {
+            ui.card().children(|ui| {
+                ui.row().w_fill().gap(10).items_center().children(|ui| {
+                    super::widgets::icon_chip(ui, group.icon(), group.color(), 14.0);
+                    ui.text(i18n::text(group.id())).font_semibold().w_fill();
+                    ui.badge(members.len().to_string());
+                });
+                ui.text(i18n::text(&format!("{}.description", group.id()))).text_sm().muted();
+                ui.flow().w_fill().gap(6).children(|ui| {
+                    for (key, description) in members {
+                        let badge = ui.badge(key);
+                        if !description.is_empty() && description != key {
+                            badge.tooltip(description);
+                        }
+                    }
+                });
+            });
+        }
+    });
+}
+
+fn filesystem_slices(disks: &[&Node]) -> Vec<Slice> {
+    let mut totals: Vec<(Option<String>, f64)> = Vec::new();
+    let mut unallocated = 0.0;
+    for disk in disks {
+        let size = disk.size.unwrap_or(0.0);
+        let mut allocated = 0.0;
+        for volume in disk.children.iter().filter(|c| c.class == Class::Volume) {
+            let bytes = volume.size.unwrap_or(0.0);
+            allocated += bytes;
+            let filesystem = volume.config("filesystem").map(str::to_string);
+            match totals.iter_mut().find(|(f, _)| *f == filesystem) {
+                Some(entry) => entry.1 += bytes,
+                None => totals.push((filesystem, bytes)),
+            }
+        }
+        unallocated += (size - allocated).max(0.0);
+    }
+    totals.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let mut slices: Vec<Slice> = totals
+        .into_iter()
+        .map(|(filesystem, bytes)| {
+            let color = filesystem_color(filesystem.as_deref());
+            Slice::new(filesystem.unwrap_or_else(|| i18n::text("storage-unknown-fs")), bytes, color)
+        })
+        .collect();
+    if unallocated > disks.iter().filter_map(|d| d.size).sum::<f64>() * 0.001 {
+        slices.push(Slice::new(i18n::text("storage-unallocated"), unallocated, theme::INTERCONNECT));
+    }
+    slices
 }
 
 fn usage_row(ui: &mut Ui<'_>, name: &str, used: f64, total: f64, color: cpui::Color) {

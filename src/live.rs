@@ -39,6 +39,7 @@ pub struct Live {
     pub memory_history: Vec<f32>,
     pub memory_total: f64,
     pub memory_used: f64,
+    pub memory_free: f64,
     pub swap_total: f64,
     pub swap_used: f64,
     pub cpu_temperature: Option<f32>,
@@ -73,6 +74,10 @@ impl Live {
         };
         live.sample();
         live
+    }
+
+    pub fn memory_cache(&self) -> f64 {
+        (self.memory_total - self.memory_used - self.memory_free).max(0.0)
     }
 
     pub fn memory_fraction(&self) -> f32 {
@@ -117,6 +122,7 @@ impl Live {
         let memory = parse_meminfo(meminfo);
         self.memory_total = memory.total;
         self.memory_used = memory.used;
+        self.memory_free = memory.free;
         self.swap_total = memory.swap_total;
         self.swap_used = memory.swap_used;
         if self.memory_total > 0.0 {
@@ -158,6 +164,7 @@ impl Traffic {
 struct MemoryInfo {
     total: f64,
     used: f64,
+    free: f64,
     swap_total: f64,
     swap_used: f64,
 }
@@ -196,7 +203,13 @@ fn parse_meminfo(meminfo: &str) -> MemoryInfo {
     };
     let total = bytes("MemTotal:");
     let swap_total = bytes("SwapTotal:");
-    MemoryInfo { total, used: total - bytes("MemAvailable:"), swap_total, swap_used: swap_total - bytes("SwapFree:") }
+    MemoryInfo {
+        total,
+        used: total - bytes("MemAvailable:"),
+        free: bytes("MemFree:"),
+        swap_total,
+        swap_used: swap_total - bytes("SwapFree:"),
+    }
 }
 
 fn parse_frequencies(cpuinfo: &str) -> Vec<f32> {
@@ -318,12 +331,19 @@ mod tests {
         let memory = parse_meminfo(meminfo);
         assert_eq!(
             memory,
-            MemoryInfo { total: 32_768_000_000.0, used: 16_384_000_000.0, swap_total: 8_192_000_000.0, swap_used: 2_048_000_000.0 }
+            MemoryInfo {
+                total: 32_768_000_000.0,
+                used: 16_384_000_000.0,
+                free: 1_024_000_000.0,
+                swap_total: 8_192_000_000.0,
+                swap_used: 2_048_000_000.0
+            }
         );
 
         let mut live = Live::default();
         live.sample_memory(meminfo);
         assert_eq!(live.memory_fraction(), 0.5);
+        assert_eq!(live.memory_cache(), 32_768_000_000.0 - 16_384_000_000.0 - 1_024_000_000.0);
         assert_eq!(live.memory_history, [0.5]);
         live.sample_memory("");
         assert_eq!(live.memory_history, [0.5]);

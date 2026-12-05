@@ -1,9 +1,12 @@
 mod cards;
+mod categories;
+mod charts;
 mod export;
 mod graph;
 mod overview;
 mod page;
 mod pages;
+mod sections;
 mod sidebar;
 mod theme;
 mod widgets;
@@ -57,6 +60,7 @@ struct HwApp {
     query: String,
     show_bridges: bool,
     graph: graph::GraphState,
+    category_filter: Option<categories::Category>,
     settings: Settings,
 }
 
@@ -75,6 +79,7 @@ impl HwApp {
             query: String::new(),
             show_bridges: false,
             graph: graph::GraphState::default(),
+            category_filter: None,
             settings,
         }
     }
@@ -224,7 +229,9 @@ impl HwApp {
             Page::Storage => self.storage(ui, scan),
             Page::Network => self.network(ui, scan),
             Page::Devices => self.devices(ui, scan),
-            page @ (Page::Audio | Page::Peripherals | Page::System) => self.listing(ui, scan, page),
+            Page::Audio => self.audio(ui, scan),
+            Page::Peripherals => self.peripherals(ui, scan),
+            Page::System => self.listing(ui, scan, Page::System),
         }
     }
 }
@@ -325,6 +332,22 @@ mod tests {
             graph.selected = scan.root.flatten().last().map(|n| n.idx);
             graph.graph.locate();
             assert!(!screen.render(&mut graph).iter().any(|l| l == &i18n::text("tree-select")), "{language}: graph detail missing");
+
+            let mut grouped = app(language, Some(&scan));
+            grouped.page = Page::Devices;
+            grouped.settings.device_view = crate::settings::DeviceView::Categories;
+            let labels = screen.render(&mut grouped);
+            assert!(labels.iter().any(|l| l == &i18n::text("chart-by-category")), "{language}: categories view missing");
+            grouped.category_filter = Some(categories::Category::Compute);
+            grouped.selected = scan.root.flatten().iter().find(|n| n.class == crate::model::Class::Processor).map(|n| n.idx);
+            let labels = screen.render(&mut grouped);
+            assert!(labels.iter().any(|l| l == &i18n::text("cat-compute")), "{language}: filtered category missing");
+
+            let mut overview = app(language, Some(&scan));
+            assert!(
+                screen.render(&mut overview).iter().any(|l| l == &i18n::text("overview-composition")),
+                "{language}: composition missing"
+            );
         }
         i18n::install(i18n::DEFAULT_LANGUAGE);
     }

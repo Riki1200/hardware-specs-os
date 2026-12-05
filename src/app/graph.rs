@@ -368,7 +368,7 @@ fn title(node: &Node) -> String {
     node.product.clone().unwrap_or_else(|| node.description.as_deref().map(i18n::description).unwrap_or_else(|| node.id.clone()))
 }
 
-fn fit_text(p: &Painter<'_>, font: Font, text: &str, max: f32) -> String {
+pub(super) fn fit_text(p: &Painter<'_>, font: Font, text: &str, max: f32) -> String {
     if p.measure(font, text) <= max {
         return text.to_string();
     }

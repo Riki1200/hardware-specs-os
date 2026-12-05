@@ -2,7 +2,10 @@ use cpui::{CursorIcon, IconName, Style, Ui, t};
 
 use super::HwApp;
 use super::cards::{section_title, temperature_color};
+use super::categories::{Category, group_by};
+use super::charts::{Breakdown, breakdown, count};
 use super::page::Page;
+use super::sections::{bus_slices, category_slices, listed};
 use super::theme;
 use super::widgets::{Series, icon_chip, ring, sparkline};
 use crate::format;
@@ -10,6 +13,7 @@ use crate::i18n;
 use crate::live::HISTORY;
 use crate::model::{Class, Node};
 use crate::scan::Scan;
+use crate::settings::DeviceView;
 
 struct Tile {
     page: Page,
@@ -23,6 +27,7 @@ impl HwApp {
         self.hero(ui, scan);
         self.gauges(ui);
         self.history(ui);
+        self.composition(ui, scan);
         section_title(ui, t!("overview-components"));
         let tiles = self.tiles(&nodes);
         let mut target = None;
@@ -62,6 +67,53 @@ impl HwApp {
         if let Some(page) = target {
             self.page = page;
             self.query.clear();
+        }
+    }
+
+    fn composition(&mut self, ui: &mut Ui<'_>, scan: &Scan) {
+        let nodes: Vec<&Node> = scan.root.flatten().into_iter().filter(|n| listed(n, false)).collect();
+        let groups = group_by(nodes.iter().copied(), Category::of);
+        let categories = category_slices(&groups);
+        let connections = bus_slices(&scan.root, &|n| listed(n, false));
+        let total = nodes.len().to_string();
+        section_title(ui, t!("overview-composition"));
+        let mut picked = None;
+        ui.grid(440).w_fill().gap(16).children(|ui| {
+            picked = breakdown(
+                ui,
+                Breakdown {
+                    title: i18n::text("chart-by-category"),
+                    icon: IconName::Modules,
+                    color: theme::SYSTEM,
+                    slices: &categories,
+                    center: total.clone(),
+                    caption: i18n::text("chart-devices"),
+                    format: &count,
+                    interactive: true,
+                },
+            );
+            breakdown(
+                ui,
+                Breakdown {
+                    title: i18n::text("chart-by-bus"),
+                    icon: IconName::Diagram,
+                    color: theme::INTERCONNECT,
+                    slices: &connections,
+                    center: total,
+                    caption: i18n::text("chart-devices"),
+                    format: &count,
+                    interactive: false,
+                },
+            );
+        });
+        if let Some(i) = picked {
+            let category = groups[i].0;
+            self.page = category.page();
+            self.query.clear();
+            if self.page == Page::Devices {
+                self.settings.device_view = DeviceView::Categories;
+                self.category_filter = Some(category);
+            }
         }
     }
 

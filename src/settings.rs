@@ -13,6 +13,7 @@ pub enum DeviceView {
     #[default]
     Tree,
     Graph,
+    Categories,
 }
 
 impl DeviceView {
@@ -20,11 +21,12 @@ impl DeviceView {
         match self {
             DeviceView::Tree => "tree",
             DeviceView::Graph => "graph",
+            DeviceView::Categories => "categories",
         }
     }
 
     fn parse(value: &str) -> Option<DeviceView> {
-        [DeviceView::Tree, DeviceView::Graph].into_iter().find(|v| v.name() == value)
+        [DeviceView::Tree, DeviceView::Graph, DeviceView::Categories].into_iter().find(|v| v.name() == value)
     }
 }
 
@@ -109,8 +111,10 @@ mod tests {
 
     #[test]
     fn round_trips() {
-        let settings = Settings { language: "es-ES".into(), appearance: Appearance::Light, device_view: DeviceView::Graph };
-        assert_eq!(Settings::parse(&settings.serialize()), settings);
+        for device_view in [DeviceView::Tree, DeviceView::Graph, DeviceView::Categories] {
+            let settings = Settings { language: "es-ES".into(), appearance: Appearance::Light, device_view };
+            assert_eq!(Settings::parse(&settings.serialize()), settings);
+        }
     }
 
     #[test]
