@@ -51,12 +51,9 @@ fn plain(v: f64) -> String {
 }
 
 pub fn local_time(seconds: i64) -> String {
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    let time: libc::time_t = seconds as libc::time_t;
-    if unsafe { libc::localtime_r(&time, &mut tm) }.is_null() {
-        return String::new();
-    }
-    format!("{:04}-{:02}-{:02} {:02}:{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min)
+    crate::platform::local_time(seconds)
+        .map(|(year, month, day, hour, minute)| format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}"))
+        .unwrap_or_default()
 }
 
 pub fn now() -> String {

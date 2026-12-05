@@ -1,3 +1,6 @@
+use super::ids::ids;
+use crate::model::Node;
+
 const HEADER: [u8; 8] = [0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00];
 const MONITOR_NAME: u8 = 0xFC;
 const MONITOR_SERIAL: u8 = 0xFF;
@@ -64,6 +67,29 @@ impl Edid {
             version: format!("{}.{}", b[18], b[19]),
             preferred: preferred_mode(&b[54..72]),
         })
+    }
+
+    pub fn describe(&self, node: &mut Node) {
+        let code = &self.vendor_code;
+        node.vendor = Some(ids().pnp_vendor(code).unwrap_or_else(|| code.clone()));
+        node.product = Some(self.name.clone().unwrap_or_else(|| format!("{code}{:04X}", self.product_code)));
+        node.serial = self.serial.clone().or_else(|| (self.serial_number != 0).then(|| self.serial_number.to_string()));
+        if let Some(mode) = &self.preferred {
+            node.set("resolution", format!("{} × {}", mode.width, mode.height));
+            node.set("refresh", format!("{:.2} Hz", mode.refresh));
+        }
+        if let Some(diagonal) = self.diagonal_inches() {
+            node.set("diagonal", format!("{diagonal:.1}\""));
+            node.set("physical", format!("{} × {} cm", self.width_cm, self.height_cm));
+        }
+        if let Some(year) = self.year {
+            node.set("year", year.to_string());
+        }
+        if let Some(week) = self.week {
+            node.set("week", week.to_string());
+        }
+        node.set("edid", &self.version);
+        node.set("pnpid", format!("{code}{:04X}", self.product_code));
     }
 
     pub fn diagonal_inches(&self) -> Option<f32> {

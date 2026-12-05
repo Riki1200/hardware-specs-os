@@ -3,7 +3,6 @@ use std::sync::OnceLock;
 
 use crate::monitor::Gpu;
 
-const LIBRARY: &CStr = c"libnvidia-ml.so.1";
 const SUCCESS: c_int = 0;
 const TEMPERATURE_GPU: c_uint = 0;
 const CLOCK_GRAPHICS: c_uint = 0;
@@ -48,13 +47,42 @@ struct Api {
     power: unsafe extern "C" fn(Device, *mut c_uint) -> c_int,
 }
 
+#[cfg(unix)]
+fn open() -> *mut c_void {
+    unsafe { libc::dlopen(c"libnvidia-ml.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) }
+}
+
+#[cfg(unix)]
+unsafe fn lookup(library: *mut c_void, name: &CStr) -> *mut c_void {
+    unsafe { libc::dlsym(library, name.as_ptr()) }
+}
+
+#[cfg(windows)]
+fn open() -> *mut c_void {
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let system = std::env::var("SystemRoot").map(|r| format!("{r}\\System32\\nvml.dll")).unwrap_or_default();
+    let program = std::env::var("ProgramFiles").map(|p| format!("{p}\\NVIDIA Corporation\\NVSMI\\nvml.dll")).unwrap_or_default();
+    ["nvml.dll", system.as_str(), program.as_str()]
+        .into_iter()
+        .filter(|p| !p.is_empty())
+        .map(|p| unsafe { windows_sys::Win32::System::LibraryLoader::LoadLibraryW(wide(p).as_ptr()) })
+        .find(|h| !h.is_null())
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[cfg(windows)]
+unsafe fn lookup(library: *mut c_void, name: &CStr) -> *mut c_void {
+    unsafe { windows_sys::Win32::System::LibraryLoader::GetProcAddress(library, name.as_ptr().cast()) }
+        .map_or(std::ptr::null_mut(), |f| f as *mut c_void)
+}
+
 unsafe fn symbol<T: Copy>(library: *mut c_void, name: &CStr) -> Option<T> {
-    let pointer = unsafe { libc::dlsym(library, name.as_ptr()) };
+    let pointer = unsafe { lookup(library, name) };
     (!pointer.is_null()).then(|| unsafe { std::mem::transmute_copy::<*mut c_void, T>(&pointer) })
 }
 
 fn load() -> Option<Api> {
-    let library = unsafe { libc::dlopen(LIBRARY.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
+    let library = open();
     if library.is_null() {
         return None;
     }

@@ -224,7 +224,7 @@ impl HwApp {
         match report::write_report(&scan.root, &self.live) {
             Ok(path) => {
                 ui.toast(t!("toast-report-saved")).description(path.display().to_string()).success();
-                let _ = std::process::Command::new("xdg-open").arg(&path).spawn();
+                crate::platform::open_path(&path);
             }
             Err(error) => drop(ui.toast(t!("toast-export-failed")).description(error.to_string()).danger()),
         }
@@ -388,7 +388,7 @@ impl HwApp {
                 self.start_scan(ui, false);
             }
             if let Some(scan) = scan {
-                if !scan.smbios {
+                if !scan.smbios && crate::platform::privileged_reads() {
                     let read = ui.button(t!("action-smbios")).icon(IconName::Key).primary().disabled(self.busy());
                     if read.tooltip(t!("action-smbios.tooltip")).clicked() {
                         self.start_scan(ui, true);
@@ -495,7 +495,7 @@ impl HwApp {
             });
             return;
         };
-        if !scan.smbios && matches!(self.page, Page::Memory | Page::System) {
+        if !scan.smbios && crate::platform::privileged_reads() && matches!(self.page, Page::Memory | Page::System) {
             ui.alert(t!("alert-partial")).title(t!("alert-partial.title"));
         }
         match self.page {

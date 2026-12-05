@@ -1,4 +1,5 @@
 use std::fs;
+#[cfg(target_os = "linux")]
 use std::os::fd::AsRawFd;
 use std::path::Path;
 
@@ -109,6 +110,7 @@ pub fn controllers(class: &Path) -> Vec<String> {
     names
 }
 
+#[cfg(target_os = "linux")]
 pub fn read_log(controller: &str) -> std::io::Result<Vec<u8>> {
     let file = fs::File::open(format!("/dev/{controller}"))?;
     let mut buffer = vec![0u8; LOG_SIZE];
@@ -126,6 +128,11 @@ pub fn read_log(controller: &str) -> std::io::Result<Vec<u8>> {
         s if s < 0 => Err(std::io::Error::last_os_error()),
         s => Err(std::io::Error::other(format!("NVMe status {s:#x}"))),
     }
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn read_log(_: &str) -> std::io::Result<Vec<u8>> {
+    Err(std::io::Error::from(std::io::ErrorKind::Unsupported))
 }
 
 pub fn encode(logs: &[(String, Vec<u8>)]) -> String {

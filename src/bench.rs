@@ -246,12 +246,7 @@ pub fn save(runs: &[Run]) -> io::Result<()> {
 }
 
 pub fn scratch_dir() -> PathBuf {
-    std::env::var_os("XDG_CACHE_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
-        .unwrap_or_else(std::env::temp_dir)
-        .join(env!("CARGO_PKG_NAME"))
+    crate::platform::cache_base().unwrap_or_else(std::env::temp_dir).join(env!("CARGO_PKG_NAME"))
 }
 
 pub fn best(runs: &[Run], test: Test) -> Option<f64> {

@@ -1,8 +1,10 @@
 pub mod ata;
 mod cpu;
+#[cfg(target_os = "linux")]
 mod devices;
-mod edid;
+pub mod edid;
 mod ids;
+#[cfg(target_os = "linux")]
 mod net;
 pub mod nvme;
 mod smbios;
@@ -16,6 +18,7 @@ use std::time::Instant;
 
 use crate::format;
 use crate::model::{Class, Node, Units};
+use crate::platform;
 use smbios::{MemoryDevice, Structure};
 use util::{exists, read, read_hex, read_num, subdirs};
 
@@ -54,7 +57,7 @@ impl fmt::Display for SmbiosError {
 impl std::error::Error for SmbiosError {}
 
 pub fn read_smbios() -> Option<Vec<u8>> {
-    fs::read(SMBIOS_TABLE).ok().filter(|t| !t.is_empty())
+    fs::read(SMBIOS_TABLE).ok().filter(|t| !t.is_empty()).or_else(platform::smbios_table)
 }
 
 pub fn read_smbios_elevated() -> Result<Vec<u8>, SmbiosError> {
@@ -98,11 +101,12 @@ pub fn is_ata(drive: &str) -> bool {
 pub fn scan(smbios: Option<&[u8]>) -> Scan {
     let start = Instant::now();
     let table = smbios.map(smbios::parse).unwrap_or_default();
-    let cpus = cpu::scan();
+    let cpus = platform::processor().map_or_else(cpu::scan, cpu::from_platform);
+    let boot = platform::boot();
 
-    let mut system = system_node(&table, &cpus, smbios.is_some());
+    let mut system = system_node(&table, &cpus, boot, smbios.is_some());
     let mut board = board_node(&table);
-    if let Some(firmware) = firmware_node(&table) {
+    if let Some(firmware) = firmware_node(&table, boot) {
         board.children.push(firmware);
     }
     let sockets: Vec<&Structure> = table.iter().filter(|s| s.kind == smbios::PROCESSOR).collect();
@@ -114,8 +118,9 @@ pub fn scan(smbios: Option<&[u8]>) -> Scan {
     }
     board.children.push(memory_node(&table));
 
-    let context = devices::Context::new();
-    devices::scan(&context, &mut board, &mut system);
+    #[cfg(target_os = "linux")]
+    devices::scan(&devices::Context::new(), &mut board, &mut system);
+    board.children.extend(platform::devices());
     system.children.insert(0, board);
 
     let count = system.number(0);
@@ -130,10 +135,10 @@ fn first(table: &[Structure], kind: u8) -> Option<&Structure> {
     table.iter().find(|s| s.kind == kind)
 }
 
-fn system_node(table: &[Structure], cpus: &cpu::CpuScan, has_smbios: bool) -> Node {
+fn system_node(table: &[Structure], cpus: &cpu::CpuScan, boot: platform::Boot, has_smbios: bool) -> Node {
     let info = first(table, smbios::SYSTEM);
     let model = read("/proc/device-tree/model");
-    let hostname = read("/proc/sys/kernel/hostname").unwrap_or_else(|| "computer".into());
+    let hostname = Some(platform::host().hostname).filter(|h| !h.is_empty()).unwrap_or_else(|| "computer".into());
     let mut node = Node::new(Class::System, hostname);
     let chassis = read_num::<u8>(format!("{DMI_DIR}/chassis_type"))
         .or_else(|| first(table, smbios::CHASSIS).and_then(|s| s.byte(5)).map(|b| b & 0x7f));
@@ -164,13 +169,15 @@ fn system_node(table: &[Structure], cpus: &cpu::CpuScan, has_smbios: bool) -> No
         node.set("hypervisor", hypervisor);
         node.description = Some("Virtual machine".into());
     }
-    if exists("/sys/firmware/efi") {
-        node.set("boot", "UEFI");
-        node.cap("uefi", "UEFI boot");
-    } else {
-        node.set("boot", "legacy BIOS");
+    match boot.uefi {
+        Some(true) => {
+            node.set("boot", "UEFI");
+            node.cap("uefi", "UEFI boot");
+        }
+        Some(false) => node.set("boot", "legacy BIOS"),
+        None => {}
     }
-    if let Some(enabled) = secure_boot() {
+    if let Some(enabled) = boot.secure {
         node.set("secureboot", if enabled { "enabled" } else { "disabled" });
     }
     if cpus.logical > 1 {
@@ -207,9 +214,9 @@ fn board_node(table: &[Structure]) -> Node {
     node
 }
 
-fn firmware_node(table: &[Structure]) -> Option<Node> {
+fn firmware_node(table: &[Structure], boot: platform::Boot) -> Option<Node> {
     let info = first(table, smbios::BIOS);
-    let uefi = exists("/sys/firmware/efi");
+    let uefi = boot.uefi == Some(true);
     let mut node = Node::new(Class::Memory, "firmware");
     node.description = Some(if uefi { "UEFI firmware" } else { "BIOS" }.into());
     node.vendor = dmi("bios_vendor").or_else(|| info.and_then(|s| s.string(4)));
@@ -352,19 +359,7 @@ fn online_memory() -> Option<f64> {
 }
 
 pub fn memory_total() -> Option<f64> {
-    let meminfo = fs::read_to_string("/proc/meminfo").ok()?;
-    let line = meminfo.lines().find(|l| l.starts_with("MemTotal:"))?;
-    let kib: f64 = line.split_whitespace().nth(1)?.parse().ok()?;
-    Some(kib * 1024.0)
-}
-
-fn secure_boot() -> Option<bool> {
-    secure_boot_in(Path::new("/sys/firmware/efi/efivars"))
-}
-
-fn secure_boot_in(efivars: &Path) -> Option<bool> {
-    let entry = fs::read_dir(efivars).ok()?.flatten().find(|e| e.file_name().to_string_lossy().starts_with("SecureBoot-"))?;
-    fs::read(entry.path()).ok()?.get(4).map(|&b| b == 1)
+    Some(platform::memory().total).filter(|&t| t > 0.0)
 }
 
 fn chassis_name(code: u8) -> Option<&'static str> {
@@ -526,15 +521,5 @@ mod tests {
         assert_eq!(chassis_name(10), Some("Notebook"));
         assert_eq!(chassis_name(35), Some("Mini PC"));
         assert_eq!(chassis_name(2), None);
-    }
-
-    #[test]
-    fn reads_secure_boot_state() {
-        let dir = crate::testing::TempDir::new();
-        assert_eq!(secure_boot_in(dir.path()), None);
-        dir.file("SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c", [6, 0, 0, 0, 1]);
-        assert_eq!(secure_boot_in(dir.path()), Some(true));
-        dir.file("SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c", [6, 0, 0, 0, 0]);
-        assert_eq!(secure_boot_in(dir.path()), Some(false));
     }
 }

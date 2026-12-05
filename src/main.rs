@@ -1,3 +1,5 @@
+#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
+
 mod app;
 mod bench;
 mod cli;
@@ -7,6 +9,7 @@ mod live;
 mod model;
 mod monitor;
 mod nvidia;
+mod platform;
 mod scan;
 mod settings;
 #[cfg(test)]

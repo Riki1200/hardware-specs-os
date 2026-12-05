@@ -72,6 +72,107 @@ pub fn scan() -> CpuScan {
     CpuScan { nodes, flags, logical: present.len() }
 }
 
+pub fn from_platform(processor: crate::platform::Processor) -> CpuScan {
+    let mut node = Node::new(Class::Processor, "cpu");
+    node.description = Some("CPU".into());
+    node.businfo = Some("cpu@0".into());
+    let (vendor, brand, flags) = cpuid();
+    node.product = processor.name.or(brand);
+    node.vendor = processor.vendor.or(vendor).map(|v| vendor_name(&v));
+    let threads = processor.threads.max(1);
+    let cores = if processor.cores == 0 { threads } else { processor.cores };
+    node.set("cores", cores.to_string());
+    node.set("enabledcores", cores.to_string());
+    node.set("threads", threads.to_string());
+    node.units = Units::Hertz;
+    node.size = processor.mhz.map(|m| m * 1e6);
+    node.capacity = processor.max_mhz.map(|m| m * 1e6);
+    node.width = Some(if cfg!(target_pointer_width = "64") { 64 } else { 32 });
+    for flag in &flags {
+        node.cap(flag, flag_description(flag));
+    }
+    node.children = processor
+        .caches
+        .iter()
+        .enumerate()
+        .map(|(i, cache)| {
+            let mut child = Node::new(Class::Memory, format!("cache:{i}"));
+            child.description = Some(match cache.kind {
+                "Data" => format!("L{} data cache", cache.level),
+                "Instruction" => format!("L{} instruction cache", cache.level),
+                _ => format!("L{} cache", cache.level),
+            });
+            let instances = cache.instances.max(1);
+            child.size = Some((cache.size * instances as u64) as f64);
+            child.units = Units::Bytes;
+            child.set("instances", instances.to_string());
+            child.set("per_instance", format::bytes(cache.size as f64));
+            child.cap(&cache.kind.to_lowercase(), "");
+            child
+        })
+        .collect();
+    CpuScan { nodes: vec![node], flags: flags.into_iter().collect(), logical: threads }
+}
+
+#[cfg(target_arch = "x86_64")]
+fn cpuid() -> (Option<String>, Option<String>, Vec<String>) {
+    use std::arch::x86_64::{__cpuid, __cpuid_count};
+    let text = |words: &[u32]| -> String {
+        let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).filter(|&b| b != 0).collect();
+        String::from_utf8_lossy(&bytes).trim().to_string()
+    };
+    let leaf0 = __cpuid(0);
+    let vendor = text(&[leaf0.ebx, leaf0.edx, leaf0.ecx]);
+    let extended = __cpuid(0x8000_0000).eax;
+    let brand = (extended >= 0x8000_0004).then(|| {
+        let words: Vec<u32> = (0x8000_0002..=0x8000_0004u32)
+            .flat_map(|leaf| {
+                let r = __cpuid(leaf);
+                [r.eax, r.ebx, r.ecx, r.edx]
+            })
+            .collect();
+        text(&words)
+    });
+    let leaf1 = __cpuid(1);
+    let leaf7 = if leaf0.eax >= 7 { __cpuid_count(7, 0) } else { __cpuid(0) };
+    let ext1 = if extended >= 0x8000_0001 { __cpuid(0x8000_0001) } else { __cpuid(0) };
+    let bits: [(&str, u32, u32); 26] = [
+        ("fpu", leaf1.edx, 0),
+        ("tsc", leaf1.edx, 4),
+        ("pae", leaf1.edx, 6),
+        ("cmov", leaf1.edx, 15),
+        ("mmx", leaf1.edx, 23),
+        ("sse", leaf1.edx, 25),
+        ("sse2", leaf1.edx, 26),
+        ("ht", leaf1.edx, 28),
+        ("pni", leaf1.ecx, 0),
+        ("ssse3", leaf1.ecx, 9),
+        ("fma", leaf1.ecx, 12),
+        ("sse4_1", leaf1.ecx, 19),
+        ("sse4_2", leaf1.ecx, 20),
+        ("popcnt", leaf1.ecx, 23),
+        ("aes", leaf1.ecx, 25),
+        ("avx", leaf1.ecx, 28),
+        ("rdrand", leaf1.ecx, 30),
+        ("hypervisor", leaf1.ecx, 31),
+        ("bmi1", leaf7.ebx, 3),
+        ("avx2", leaf7.ebx, 5),
+        ("bmi2", leaf7.ebx, 8),
+        ("avx512f", leaf7.ebx, 16),
+        ("sha_ni", leaf7.ebx, 29),
+        ("lm", ext1.edx, 29),
+        ("nx", ext1.edx, 20),
+        ("syscall", ext1.edx, 11),
+    ];
+    let flags = bits.iter().filter(|(_, register, bit)| register & (1 << bit) != 0).map(|(name, _, _)| name.to_string()).collect();
+    (Some(vendor).filter(|v| !v.is_empty()), brand.filter(|b| !b.is_empty()), flags)
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+fn cpuid() -> (Option<String>, Option<String>, Vec<String>) {
+    (None, None, Vec::new())
+}
+
 fn package_node(info: &CpuInfo, id: String, package: i64, cpus: &[usize], online: &[usize]) -> Node {
     let mut node = Node::new(Class::Processor, id);
     node.description = Some("CPU".into());

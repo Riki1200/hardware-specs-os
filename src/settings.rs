@@ -142,11 +142,7 @@ impl Settings {
 }
 
 pub fn config_dir() -> Option<PathBuf> {
-    let base = std::env::var_os("XDG_CONFIG_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
-    Some(base.join(env!("CARGO_PKG_NAME")))
+    crate::platform::config_base().map(|base| base.join(env!("CARGO_PKG_NAME")))
 }
 
 fn path() -> Option<PathBuf> {

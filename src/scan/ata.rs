@@ -1,4 +1,5 @@
 use std::fs;
+#[cfg(target_os = "linux")]
 use std::os::fd::AsRawFd;
 use std::path::Path;
 
@@ -139,6 +140,7 @@ pub fn command() -> [u8; 16] {
     cdb
 }
 
+#[cfg(target_os = "linux")]
 pub fn read_data(drive: &str) -> std::io::Result<Vec<u8>> {
     let file = fs::OpenOptions::new().read(true).open(format!("/dev/{drive}"))?;
     let cdb = command();
@@ -176,6 +178,11 @@ pub fn read_data(drive: &str) -> std::io::Result<Vec<u8>> {
         return Err(std::io::Error::other("the drive did not return SMART data"));
     }
     Ok(buffer)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn read_data(_: &str) -> std::io::Result<Vec<u8>> {
+    Err(std::io::Error::from(std::io::ErrorKind::Unsupported))
 }
 
 #[cfg(test)]

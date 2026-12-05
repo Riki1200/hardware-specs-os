@@ -10,12 +10,12 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License"></a>
 </p>
 
-A native hardware inspector for Linux with a fast, GPU-accelerated interface built on
-[CPUI](https://github.com/DEEIX-AI/cpui).
+A native hardware inspector for Linux, with preview builds for Windows and macOS, and a fast,
+GPU-accelerated interface built on [CPUI](https://github.com/DEEIX-AI/cpui).
 
-hardware-specs-os reads everything straight from the kernel (`/sys`, `/proc`, udev and SMBIOS), so it needs no
-helper tools like `lshw`, `lspci`, `dmidecode` or `udevadm`. A full scan of a typical desktop takes about
-300 ms.
+On Linux, hardware-specs-os reads everything straight from the kernel (`/sys`, `/proc`, udev and SMBIOS), so it
+needs no helper tools like `lshw`, `lspci`, `dmidecode` or `udevadm`. A full scan of a typical desktop takes
+about 300 ms.
 
 ## Screenshots
 
@@ -34,24 +34,32 @@ helper tools like `lshw`, `lspci`, `dmidecode` or `udevadm`. A full scan of a ty
 | ![Sensors](docs/screenshots/sensors.png) | ![Activity](docs/screenshots/activity.png) |
 | **Instruction set extensions** | **Spanish interface** |
 | ![Instruction set extensions](docs/screenshots/processor-extensions.png) | ![Spanish interface](docs/screenshots/overview-es.png) |
+| **Command palette** | |
+| ![Command palette](docs/screenshots/palette.png) | |
 
 ## Features
 
 - **Overview**: machine model, OS, kernel, uptime and load, live gauges for CPU, RAM, temperatures and
   the root disk, donut charts of the hardware by category and by connection (PCIe, USB, Bluetooth, ...),
-  and quick links to every component.
-- **Processor**: per-thread load and frequency bars, usage history, the cache hierarchy, and every CPU flag
+  active alerts, pinned sensors, and quick links to every component.
+- **Alerts**: hot components, worn or failing drives, a worn battery, almost full memory or disks, PCIe
+  devices running with fewer lanes than they support, RAM running below its rated speed, and hardware changes.
+  New alerts also show as a notification, and the bell in the header lists them all.
+- **Processor**: per-thread load and frequency bars (performance and efficiency cores are colored apart on
+  hybrid CPUs), usage history, the cache hierarchy, and every CPU flag
   sorted by purpose (vector/SIMD, cryptography, security, virtualization, power, memory, monitoring) with
   a chart and a short explanation of each group.
-- **Memory**: installed, usable and maximum capacity, a visual map of the DIMM slots, and a chart of how RAM
-  is split between applications, cache and free memory.
+- **Memory**: installed, usable and maximum capacity, a visual map of the DIMM slots, the channel layout
+  (single or dual channel) and configured versus rated speed, and a chart of how RAM is split between
+  applications, cache and free memory.
 - **Graphics**: graphics cards and monitors in separate sections, with PCIe link, VRAM, driver, GPU
-  temperature and EDID details (size, resolution, refresh rate, manufacture date). AMD cards also show live
-  GPU load, VRAM in use and core and memory clocks.
+  temperature and EDID details (size, resolution, refresh rate, manufacture date). AMD cards show live
+  GPU load, VRAM in use and core and memory clocks; NVIDIA cards show the same plus temperature and power
+  through NVML when the proprietary driver is installed.
 - **Storage**: capacity by file system and space in use, drives grouped by type (NVMe, SSD, HDD, removable),
-  partition maps, mount points, the controllers behind them and live read and write rates. NVMe drives can
-  show their SMART health (life left, spare, temperature, power-on hours, data written, media errors)
-  after a one-time authorization.
+  partition maps, mount points, the controllers behind them and live read and write rates. NVMe and SATA
+  drives can show their SMART health (life left, spare, temperature, power-on hours, data written, media
+  errors, reallocated sectors) after a one-time authorization.
 - **Network**: totals for adapters, connections, IP addresses and live traffic, with adapters grouped into
   Ethernet and wireless.
 - **Audio**: sound devices grouped into onboard, HDMI/DisplayPort and USB audio, with their jacks.
@@ -59,25 +67,49 @@ helper tools like `lshw`, `lspci`, `dmidecode` or `udevadm`. A full scan of a ty
   and its negotiated speed, and sections for keyboards, mice, game controllers, wireless and Bluetooth,
   batteries, hubs, and buttons and ports.
 - **Sensors**: every hwmon temperature, fan, voltage, power and current reading grouped by component, with
-  limits and temperature history, plus laptop and wireless device batteries with charge, health, cycles and
-  power draw.
+  limits and temperature history over the last minute, 5 minutes or 30 minutes, plus laptop and wireless
+  device batteries with charge, health, cycles and power draw. Pin any reading to show it on the overview.
 - **Activity**: CPU and private memory by application as donut charts and top lists, and per-disk read and
   write activity.
 - **System**: motherboard, firmware, Secure Boot and boot mode, and hardware changes: save a reference of
-  your devices and see what was added or removed since then.
+  your devices and see what was added or removed since then. You can also open the JSON export of another
+  computer and compare the two side by side.
+- **Benchmark**: quick single-thread, multi-thread, memory bandwidth and disk read and write tests, with a
+  history of your runs and the change from the previous one.
 - **All devices**: the complete hardware tree with search and an option to hide bridges and buses, shown
   as a classic tree, an interactive graph, or grouped by category with charts and filters. In the graph you can drag to pan, use `Ctrl` + scroll
   to zoom, click a device to see its details, and expand or collapse branches with the `+N` badges or a
   double-click.
-- Search on every page, copy a plain-text summary, export the tree as JSON (`Ctrl+E`), and save a styled
-  HTML report of the whole machine from the menu.
+- A command palette (`Ctrl+K`) to jump to any page or device and run any action, search on every page,
+  copy a plain-text summary, export the tree as JSON (`Ctrl+E`), and save a styled HTML report of the
+  whole machine from the menu.
+- A settings sheet for language, appearance, refresh rate (real time, balanced or power saver), alerts and a
+  compact sidebar. Sampling slows down while the window is in the background.
 - Light, dark and system appearance, and six languages, all remembered between sessions.
+
+## Windows and macOS
+
+Windows and macOS builds are a preview. The interface is the same, but each system exposes less than Linux:
+
+| | Windows | macOS |
+| --- | --- | --- |
+| Machine, board, firmware and memory modules | SMBIOS through `GetSystemFirmwareTable`, no admin needed | Model and serial number only |
+| Processor | Registry, `cpuid` and `GetLogicalProcessorInformationEx`, including hybrid core types | `sysctl`, including performance and efficiency cores |
+| Devices | SetupAPI: graphics, monitors with EDID, network, disks, storage controllers, audio, USB, input, Bluetooth, batteries, printers | `system_profiler`: graphics, monitors, storage, network, audio and USB |
+| Live CPU, memory, network, disks and processes | Yes | Yes |
+| Battery | Charge and state | Charge and state |
+| Temperatures, fans, disk I/O and SMART | No | No |
+| NVIDIA load, VRAM, temperature and power | Yes, through `nvml.dll` | No |
+| Boot mode and Secure Boot | Yes | No |
+
+These builds are compiled and checked in CI but have not been tested on real Windows or Mac hardware yet, so please report anything that looks wrong.
 
 ## Requirements
 
-- Linux on x86-64, ARM, RISC-V or POWER.
+- Linux on x86-64, ARM, RISC-V or POWER. Windows 10 or 11 and recent macOS versions are also supported as a
+  preview.
 - Rust 1.89 or newer.
-- `pkexec` (polkit) for the optional SMBIOS read.
+- On Linux, `pkexec` (polkit) for the optional SMBIOS and drive health reads.
 
 ## Install
 
@@ -92,6 +124,11 @@ cd hardware-specs-os-*/
 ```
 
 The binaries need glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or later).
+
+On Windows, extract `windows-x86_64.zip` and run `hardware-specs-os.exe`. On macOS, extract the
+`macos-arm64` (Apple silicon) or `macos-x86_64` (Intel) archive and run `./hardware-specs-os`. The macOS binary
+is not signed, so the first time you may need to allow it in **System Settings → Privacy & Security**, or run
+`xattr -d com.apple.quarantine hardware-specs-os`.
 
 This installs the binary to `~/.local/bin`, plus the desktop entry and icons, so the app shows up in your
 launcher. Set `PREFIX=/usr/local` (with `sudo`) for a system-wide install. To run it without installing,
@@ -118,8 +155,8 @@ Options:
   -j, --json       print the hardware tree as JSON (lshw-compatible schema)
       --dump-smbios
                    write the raw SMBIOS table to stdout (requires root)
-      --dump-nvme-health
-                   write the NVMe SMART health logs to stdout (requires root)
+      --dump-drive-health
+                   write the NVMe and SATA SMART data to stdout (requires root)
   -V, --version    print the version
   -h, --help       print this help
 ```
@@ -144,6 +181,9 @@ working.
 | GPU activity | `gpu_busy_percent`, `mem_info_vram_*` and `pp_dpm_*` under `/sys/class/drm` |
 | Disk and process activity | `/proc/diskstats` and `/proc/<pid>/stat` and `statm` |
 | NVMe health | The SMART / Health Information log page, read with the `NVME_IOCTL_ADMIN_CMD` ioctl |
+| SATA health | SMART READ DATA sent as an ATA PASS-THROUGH (16) command with the `SG_IO` ioctl |
+| NVIDIA GPUs | NVML (`libnvidia-ml.so.1`), loaded at run time only when present |
+| Core types | `cpu_core` and `cpu_atom` PMU devices, or `cpu_capacity` on ARM |
 
 ### Reading SMBIOS
 
@@ -152,8 +192,9 @@ exposes to root alone. hardware-specs-os never runs as root by default. Clicking
 `pkexec hardware-specs-os --dump-smbios`, which copies the table to stdout and exits. The interface then parses it
 as your regular user and keeps it in memory for later rescans.
 
-NVMe health works the same way: **Check health** on the Storage page runs
-`pkexec hardware-specs-os --dump-nvme-health`, which prints the health log of each NVMe controller and exits.
+Drive health works the same way: **Check health** on the Storage page runs
+`pkexec hardware-specs-os --dump-drive-health`, which prints the health data of each NVMe and SATA drive and exits.
+The old `--dump-nvme-health` name still works.
 
 ## Languages
 
@@ -174,16 +215,21 @@ Device descriptions, property names and values come from the scanner in English 
 
 ## Settings
 
-Language, appearance and the device view (tree, graph or categories) are saved to `$XDG_CONFIG_HOME/hardware-specs-os/settings.conf`
-(`~/.config/hardware-specs-os/settings.conf` by default). The hardware reference used to detect changes is
-saved next to it as `baseline.txt`. HTML reports go to your Downloads folder.
+Open the settings sheet with the gear button at the bottom of the sidebar. Language, appearance, refresh rate,
+alerts, the compact sidebar, pinned sensors and the device view (tree, graph or categories) are saved to
+`$XDG_CONFIG_HOME/hardware-specs-os/settings.conf` (`~/.config/hardware-specs-os/settings.conf` by default,
+`%APPDATA%\hardware-specs-os` on Windows and `~/Library/Application Support/hardware-specs-os` on macOS). The
+hardware reference used to detect changes is saved next to it as `baseline.txt`, and benchmark results as
+`benchmarks.txt`. HTML reports go to your Downloads folder.
 
 ## Keyboard shortcuts
 
 | Shortcut | Action |
 | --- | --- |
+| `Ctrl+K` | Open the command palette |
 | `Ctrl+R` | Rescan the hardware |
 | `Ctrl+E` | Export the hardware tree as JSON to your Downloads folder |
+| `Ctrl+B` | Collapse or expand the sidebar |
 
 ## Project layout
 
@@ -194,11 +240,14 @@ src/
   model.rs         hardware tree and JSON export
   format.rs        size, frequency and rate formatting
   live.rs          live CPU, memory, network, disk and sensor sampling
-  monitor.rs       sensor, battery, GPU, disk I/O and process readers
+  monitor.rs       sensor, battery, GPU, disk I/O and process readers for Linux
+  nvidia.rs        NVML bindings loaded at run time
+  bench.rs         CPU, memory and disk benchmarks
   i18n.rs          language list and translation lookup
   settings.rs      persisted preferences
-  scan/            sysfs, SMBIOS, EDID, CPU, network and NVMe health readers
-  app/             interface: pages, cards, widgets, sidebar and theme
+  platform/        operating system layer: Linux, Windows and macOS
+  scan/            sysfs, SMBIOS, EDID, CPU, network and NVMe and SATA health readers
+  app/             interface: pages, cards, widgets, alerts, palette, sidebar and theme
 locales/           Fluent translations
 data/              embedded pci.ids and usb.ids
 assets/icons/      application icon in every size and variant
@@ -209,12 +258,13 @@ docs/screenshots/  images used in this README
 
 ## Releases
 
-Pushing a tag such as `v0.4.0` runs the release workflow. It builds `linux-x86_64` and `linux-arm64` binaries and
-publishes them, with SHA-256 checksums, as a GitHub release:
+Pushing a tag such as `v0.5.0` runs the release workflow. It builds `linux-x86_64`, `linux-arm64`,
+`windows-x86_64`, `macos-arm64` and `macos-x86_64` binaries and publishes them, with SHA-256 checksums, as a
+GitHub release:
 
 ```sh
-git tag v0.4.0
-git push origin v0.4.0
+git tag v0.5.0
+git push origin v0.5.0
 ```
 
 ## Development

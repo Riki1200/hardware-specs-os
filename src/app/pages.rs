@@ -296,7 +296,7 @@ impl HwApp {
         let volumes: Vec<&Node> = disk.children.iter().filter(|c| c.class == Class::Volume).collect();
         let device = disk.logicalname.first().map(String::as_str).unwrap_or_default();
         let io = self.live.disk_io.iter().find(|d| device.strip_prefix("/dev/") == Some(d.name.as_str()));
-        let drive = nvme::drive_of(device).filter(|d| d.starts_with("nvme") || scan::is_ata(d));
+        let drive = nvme::drive_of(device).filter(|d| crate::platform::privileged_reads() && (d.starts_with("nvme") || scan::is_ata(d)));
         let mut wants_health = false;
         ui.card().children(|ui| {
             ui.row().w_fill().gap(14).items_center().children(|ui| {

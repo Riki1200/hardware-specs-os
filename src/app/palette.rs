@@ -98,7 +98,9 @@ pub fn entries(root: Option<&Node>) -> Vec<Entry> {
             target: Target::Page(page),
         })
         .collect();
-    entries.extend(Action::ALL.into_iter().map(|action| Entry {
+    let privileged = crate::platform::privileged_reads();
+    let available = Action::ALL.into_iter().filter(|a| privileged || !matches!(a, Action::ReadSmbios | Action::CheckHealth));
+    entries.extend(available.map(|action| Entry {
         label: i18n::text(action.id()),
         detail: i18n::text("palette-action"),
         icon: action.icon(),

@@ -57,8 +57,8 @@ fn write_json_to(dir: &Path, root: &Node, hostname: &str) -> io::Result<PathBuf>
 }
 
 pub(super) fn download_dir() -> Option<PathBuf> {
-    let home = PathBuf::from(std::env::var_os("HOME")?);
-    let config = std::env::var_os("XDG_CONFIG_HOME").map_or_else(|| home.join(".config"), PathBuf::from);
+    let home = crate::platform::home()?;
+    let config = crate::platform::config_base().unwrap_or_else(|| home.join(".config"));
     Some(download_dir_in(&home, &config))
 }
 
@@ -68,7 +68,7 @@ fn download_dir_in(home: &Path, config: &Path) -> PathBuf {
         let value = line.split_once('=')?.1.trim_matches('"');
         Some(PathBuf::from(value.replace("$HOME", &home.to_string_lossy())))
     });
-    configured.filter(|p| p.is_dir()).unwrap_or_else(|| home.to_path_buf())
+    configured.filter(|p| p.is_dir()).or_else(|| Some(home.join("Downloads")).filter(|p| p.is_dir())).unwrap_or_else(|| home.to_path_buf())
 }
 
 #[cfg(test)]
@@ -126,6 +126,10 @@ mod tests {
         assert_eq!(download_dir_in(&home, &config), home);
         let downloads = dir.dir("home/Descargas");
         assert_eq!(download_dir_in(&home, &config), downloads);
+        let other = dir.dir("other");
+        assert_eq!(download_dir_in(&other, &dir.join("none")), other);
+        let standard = dir.dir("other/Downloads");
+        assert_eq!(download_dir_in(&other, &dir.join("none")), standard);
     }
 
     #[test]

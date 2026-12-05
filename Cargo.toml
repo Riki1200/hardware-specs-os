@@ -1,9 +1,9 @@
 [package]
 name = "hardware-specs-os"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.89"
-description = "A native Linux hardware inspector with a GPU-accelerated UI, built on CPUI"
+description = "A native hardware inspector for Linux, Windows and macOS with a GPU-accelerated UI, built on CPUI"
 license = "Apache-2.0"
 readme = "README.md"
 repository = "https://github.com/Riki1200/hardware-specs-os"
@@ -12,8 +12,28 @@ categories = ["command-line-utilities", "gui", "hardware-support"]
 
 [dependencies]
 cpui = { git = "https://github.com/DEEIX-AI/cpui", rev = "3b6677a15e038d70239e98792c002d9a9f5b075e", features = ["i18n", "png"] }
-libc = "0.2"
 serde_json = "1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Power",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_System_Time",
+] }
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

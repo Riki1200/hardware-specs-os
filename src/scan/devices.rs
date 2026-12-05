@@ -625,7 +625,7 @@ fn monitor(path: &Path, name: &str) -> Option<Node> {
     node.logicalname.push(connector.to_string());
     node.set("connector", connector);
     match Edid::parse(&fs::read(path.join("edid")).unwrap_or_default()) {
-        Some(edid) => describe_monitor(&mut node, &edid),
+        Some(edid) => edid.describe(&mut node),
         None => node.product = Some(format!("Monitor on {connector}")),
     }
     let modes = fs::read_to_string(path.join("modes")).unwrap_or_default();
@@ -640,29 +640,6 @@ fn monitor(path: &Path, name: &str) -> Option<Node> {
         node.set("max_mode", *largest);
     }
     Some(node)
-}
-
-fn describe_monitor(node: &mut Node, edid: &Edid) {
-    let code = &edid.vendor_code;
-    node.vendor = Some(ids().pnp_vendor(code).unwrap_or_else(|| code.clone()));
-    node.product = Some(edid.name.clone().unwrap_or_else(|| format!("{code}{:04X}", edid.product_code)));
-    node.serial = edid.serial.clone().or_else(|| (edid.serial_number != 0).then(|| edid.serial_number.to_string()));
-    if let Some(mode) = &edid.preferred {
-        node.set("resolution", format!("{} × {}", mode.width, mode.height));
-        node.set("refresh", format!("{:.2} Hz", mode.refresh));
-    }
-    if let Some(diagonal) = edid.diagonal_inches() {
-        node.set("diagonal", format!("{diagonal:.1}\""));
-        node.set("physical", format!("{} × {} cm", edid.width_cm, edid.height_cm));
-    }
-    if let Some(year) = edid.year {
-        node.set("year", year.to_string());
-    }
-    if let Some(week) = edid.week {
-        node.set("week", week.to_string());
-    }
-    node.set("edid", &edid.version);
-    node.set("pnpid", format!("{code}{:04X}", edid.product_code));
 }
 
 fn power_supply(path: &Path, name: &str) -> Option<Node> {
