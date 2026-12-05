@@ -17,6 +17,20 @@ hardware-specs-os reads everything straight from the kernel (`/sys`, `/proc`, ud
 helper tools like `lshw`, `lspci`, `dmidecode` or `udevadm`. A full scan of a typical desktop takes about
 300 ms.
 
+## Screenshots
+
+![Overview](docs/screenshots/overview.png)
+
+| Processor | Memory |
+| --- | --- |
+| ![Processor](docs/screenshots/processor.png) | ![Memory](docs/screenshots/memory.png) |
+| **Storage** | **Graphics** |
+| ![Storage](docs/screenshots/storage.png) | ![Graphics](docs/screenshots/graphics.png) |
+| **All devices** | **Light theme** |
+| ![All devices](docs/screenshots/devices.png) | ![Light theme](docs/screenshots/overview-light.png) |
+| **Spanish interface** | |
+| ![Spanish interface](docs/screenshots/overview-es.png) | |
+
 ## Features
 
 - **Overview**: machine model, OS, kernel, uptime and load, plus live gauges for CPU, RAM, temperatures and
@@ -152,19 +166,9 @@ locales/           Fluent translations
 data/              embedded pci.ids and usb.ids
 assets/icons/      application icon in every size and variant
 packaging/         desktop entry and install script
+docs/screenshots/  images used in this README
 .github/workflows/ CI and release builds
 ```
-
-## Icon
-
-The icon lives in [`assets/icons`](assets/icons) in several forms, so it adapts to each environment:
-
-| File | Use |
-| --- | --- |
-| `hardware-specs-os.svg` | Full-color scalable icon for app launchers |
-| `hardware-specs-os-symbolic.svg` | Monochrome `currentColor` icon that follows the light or dark theme (panels, GNOME) |
-| `adaptive/background.svg`, `adaptive/foreground.svg` | Adaptive layers with a safe zone, for launchers that mask icons into circles or squircles |
-| `png/16.png` to `png/512.png` | Raster sizes for the hicolor theme. The 256 px one is also embedded as the window icon |
 
 ## Releases
 
