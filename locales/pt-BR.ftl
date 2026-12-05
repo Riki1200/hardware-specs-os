@@ -126,6 +126,17 @@ tree-select = Selecione um dispositivo
     .description = Escolha qualquer nó da árvore para ver todas as suas propriedades.
 tree-show-bridges = Mostrar pontes e barramentos
 uptime = ligado há { $days } d { $hours } h { $minutes } min
+view-tree = Árvore
+view-graph = Grafo
+graph-hint = Arraste para mover · Ctrl + roda para zoom · Clique duplo para expandir
+graph-zoom-in = Aproximar
+graph-zoom-out = Afastar
+graph-fit = Ajustar à visualização
+graph-locate = Centralizar no dispositivo selecionado
+graph-expand-all = Expandir tudo
+graph-collapse-all = Recolher tudo
+graph-expand-node = clique em + para expandir
+graph-collapse-node = clique em − para recolher
 volume-free = { $free } livres
 
 class-system = Sistema

@@ -126,6 +126,17 @@ tree-select = Sélectionnez un périphérique
     .description = Choisissez un nœud de l'arborescence pour afficher toutes ses propriétés.
 tree-show-bridges = Afficher les ponts et les bus
 uptime = allumé depuis { $days } j { $hours } h { $minutes } min
+view-tree = Arborescence
+view-graph = Graphe
+graph-hint = Glissez pour déplacer · Ctrl + molette pour zoomer · Double-clic pour développer
+graph-zoom-in = Zoom avant
+graph-zoom-out = Zoom arrière
+graph-fit = Ajuster à la vue
+graph-locate = Centrer sur le périphérique sélectionné
+graph-expand-all = Tout développer
+graph-collapse-all = Tout réduire
+graph-expand-node = cliquez sur + pour développer
+graph-collapse-node = cliquez sur − pour réduire
 volume-free = { $free } libres
 
 class-system = Système

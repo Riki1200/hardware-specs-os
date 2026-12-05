@@ -2,6 +2,7 @@ use cpui::{IconName, Style, TreeUi, Ui, t};
 
 use super::HwApp;
 use super::cards::{device_card, device_grid, empty_state, section_title, stat_tile, temperature_color};
+use super::graph::{self, ZOOM_STEP, graph_view};
 use super::page::Page;
 use super::theme::{self, class_icon, filesystem_color};
 use super::widgets::{Segment, Series, Slot, bar, core_bars, dot, memory_slot, ring, segmented_bar, sparkline};
@@ -10,9 +11,10 @@ use crate::i18n;
 use crate::live::HISTORY;
 use crate::model::{Class, Node};
 use crate::scan::Scan;
+use crate::settings::DeviceView;
 
 const TREE_WIDTH: f32 = 440.0;
-const TREE_HEIGHT: f32 = 640.0;
+const DETAIL_WIDTH: f32 = 400.0;
 
 impl HwApp {
     fn filtered<'a>(&self, scan: &'a Scan, page: Page) -> Vec<&'a Node> {
@@ -267,32 +269,96 @@ impl HwApp {
     }
 
     pub(super) fn devices(&mut self, ui: &mut Ui<'_>, scan: &Scan) {
+        self.devices_toolbar(ui, scan);
+        let graph_mode = self.settings.device_view == DeviceView::Graph;
+        ui.row().w_fill().gap(20).items_start().children(|ui| {
+            if graph_mode {
+                ui.column().w_fill().children(|ui| {
+                    graph_view(ui, &scan.root, &mut self.graph, &mut self.selected, &self.query, self.show_bridges);
+                });
+                ui.column().w(DETAIL_WIDTH).gap(16).children(|ui| self.device_detail(ui, scan));
+            } else {
+                self.device_tree(ui, scan);
+                ui.column().w_fill().gap(16).children(|ui| self.device_detail(ui, scan));
+            }
+        });
+    }
+
+    fn devices_toolbar(&mut self, ui: &mut Ui<'_>, scan: &Scan) {
+        ui.row().w_fill().gap(12).items_center().children(|ui| {
+            let mut view = Some(self.settings.device_view);
+            let changed = ui.toggle_group(&mut view).children(|group| {
+                group.item(DeviceView::Tree, t!("view-tree")).icon(IconName::ListTree);
+                group.item(DeviceView::Graph, t!("view-graph")).icon(IconName::Diagram);
+            });
+            if changed && let Some(view) = view {
+                self.settings.device_view = view;
+                self.save_settings(ui);
+            }
+            ui.checkbox(&mut self.show_bridges, t!("tree-show-bridges"));
+            if self.settings.device_view != DeviceView::Graph {
+                return;
+            }
+            ui.spacer();
+            ui.text(t!("graph-hint")).text_sm().muted();
+            let zoom = self.graph.zoom();
+            if ui.button(t!("graph-zoom-out")).icon(IconName::ZoomOut).outline().icon_only().tooltip(t!("graph-zoom-out")).clicked() {
+                self.graph.zoom_by(1.0 / ZOOM_STEP);
+            }
+            ui.text(format!("{:.0}%", zoom * 100.0)).text_sm().mono().muted();
+            if ui.button(t!("graph-zoom-in")).icon(IconName::ZoomIn).outline().icon_only().tooltip(t!("graph-zoom-in")).clicked() {
+                self.graph.zoom_by(ZOOM_STEP);
+            }
+            if ui.button(t!("graph-fit")).icon(IconName::Expand).outline().icon_only().tooltip(t!("graph-fit")).clicked() {
+                self.graph.fit();
+            }
+            let locate = ui.button(t!("graph-locate")).icon(IconName::Locate).outline().icon_only().disabled(self.selected.is_none());
+            if locate.tooltip(t!("graph-locate")).clicked() {
+                self.graph.locate();
+            }
+            if ui.button(t!("graph-expand-all")).icon(IconName::ExpandAll).outline().icon_only().tooltip(t!("graph-expand-all")).clicked() {
+                self.graph.expand_all(&scan.root);
+            }
+            if ui
+                .button(t!("graph-collapse-all"))
+                .icon(IconName::CollapseAll)
+                .outline()
+                .icon_only()
+                .tooltip(t!("graph-collapse-all"))
+                .clicked()
+            {
+                self.graph.collapse_all(&scan.root);
+            }
+        });
+    }
+
+    fn device_tree(&mut self, ui: &mut Ui<'_>, scan: &Scan) {
         let t = ui.theme();
-        ui.checkbox(&mut self.show_bridges, t!("tree-show-bridges"));
         let query = self.query.trim().to_string();
         let show_bridges = self.show_bridges;
-        ui.row().w_fill().gap(20).items_start().children(|ui| {
-            let panel = Style::column().w(TREE_WIDTH).h(TREE_HEIGHT).p(8).rounded(t.radius_lg).bg(t.surface).border(1, t.border);
-            ui.container(panel).children(|ui| {
-                ui.scroll().fill().children(|ui| {
-                    ui.tree(&mut self.selected).children(|tree| {
-                        if query.is_empty() {
-                            tree_node(tree, &scan.root, 0, show_bridges);
-                        } else {
-                            for node in scan.root.flatten().into_iter().filter(|n| n.matches(&query)) {
-                                tree.item(node.idx, tree_label(node)).icon(class_icon(node.class)).show();
-                            }
+        let panel = Style::column().w(TREE_WIDTH).h(graph::HEIGHT).p(8).rounded(t.radius_lg).bg(t.surface).border(1, t.border);
+        ui.container(panel).children(|ui| {
+            ui.scroll().fill().children(|ui| {
+                ui.tree(&mut self.selected).children(|tree| {
+                    if query.is_empty() {
+                        tree_node(tree, &scan.root, 0, show_bridges);
+                    } else {
+                        for node in scan.root.flatten().into_iter().filter(|n| n.matches(&query)) {
+                            tree.item(node.idx, tree_label(node)).icon(class_icon(node.class)).show();
                         }
-                    });
+                    }
                 });
             });
-            ui.column().w_fill().gap(16).children(|ui| match self.selected.and_then(|i| scan.root.find(i)) {
-                Some(node) => device_card(ui, node, true, |_| {}),
-                None => {
-                    ui.empty(t!("tree-select")).icon(IconName::ListTree).description(t!("tree-select.description"));
-                }
-            });
         });
+    }
+
+    fn device_detail(&self, ui: &mut Ui<'_>, scan: &Scan) {
+        match self.selected.and_then(|i| scan.root.find(i)) {
+            Some(node) => device_card(ui, node, true, |_| {}),
+            None => {
+                ui.empty(t!("tree-select")).icon(IconName::ListTree).description(t!("tree-select.description"));
+            }
+        }
     }
 }
 

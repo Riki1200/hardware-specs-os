@@ -63,7 +63,7 @@ impl HwApp {
         });
     }
 
-    fn save_settings(&self, ui: &mut Ui<'_>) {
+    pub(super) fn save_settings(&self, ui: &mut Ui<'_>) {
         if let Err(error) = self.settings.save() {
             ui.toast(t!("toast-settings-failed")).description(error.to_string()).danger();
         }

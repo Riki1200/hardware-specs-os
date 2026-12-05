@@ -126,6 +126,17 @@ tree-select = Select a device
     .description = Pick any node in the tree to see all of its properties.
 tree-show-bridges = Show bridges and buses
 uptime = up { $days }d { $hours }h { $minutes }m
+view-tree = Tree
+view-graph = Graph
+graph-hint = Drag to move · Ctrl + scroll to zoom · Double-click to expand
+graph-zoom-in = Zoom in
+graph-zoom-out = Zoom out
+graph-fit = Fit to view
+graph-locate = Center on the selected device
+graph-expand-all = Expand all
+graph-collapse-all = Collapse all
+graph-expand-node = click + to expand
+graph-collapse-node = click − to collapse
 volume-free = { $free } free
 
 class-system = System

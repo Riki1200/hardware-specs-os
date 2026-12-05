@@ -1,5 +1,6 @@
 mod cards;
 mod export;
+mod graph;
 mod overview;
 mod page;
 mod pages;
@@ -55,6 +56,7 @@ struct HwApp {
     selected: Option<usize>,
     query: String,
     show_bridges: bool,
+    graph: graph::GraphState,
     settings: Settings,
 }
 
@@ -72,6 +74,7 @@ impl HwApp {
             selected: None,
             query: String::new(),
             show_bridges: false,
+            graph: graph::GraphState::default(),
             settings,
         }
     }
@@ -290,7 +293,7 @@ mod tests {
     }
 
     fn app(language: &str, scan: Option<&Scan>) -> HwApp {
-        let mut app = HwApp::new(Settings { language: language.into(), appearance: cpui::Appearance::Dark });
+        let mut app = HwApp::new(Settings { language: language.into(), ..Settings::default() });
         app.started = true;
         app.scan = scan.map(|s| Scan { root: s.root.clone(), smbios: s.smbios, count: s.count, millis: s.millis });
         app
@@ -314,6 +317,14 @@ mod tests {
                     assert!(labels.iter().any(|l| l == &subtitle), "{language}: subtitle missing on {page:?}");
                 }
             }
+            let mut graph = app(language, Some(&scan));
+            graph.page = Page::Devices;
+            graph.settings.device_view = crate::settings::DeviceView::Graph;
+            let labels = screen.render(&mut graph);
+            assert!(labels.iter().any(|l| l == &i18n::text("graph-hint")), "{language}: graph view missing");
+            graph.selected = scan.root.flatten().last().map(|n| n.idx);
+            graph.graph.locate();
+            assert!(!screen.render(&mut graph).iter().any(|l| l == &i18n::text("tree-select")), "{language}: graph detail missing");
         }
         i18n::install(i18n::DEFAULT_LANGUAGE);
     }

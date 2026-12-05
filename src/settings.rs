@@ -8,15 +8,36 @@ use crate::i18n::{DEFAULT_LANGUAGE, LANGUAGES};
 
 const FILE_NAME: &str = "settings.conf";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DeviceView {
+    #[default]
+    Tree,
+    Graph,
+}
+
+impl DeviceView {
+    const fn name(self) -> &'static str {
+        match self {
+            DeviceView::Tree => "tree",
+            DeviceView::Graph => "graph",
+        }
+    }
+
+    fn parse(value: &str) -> Option<DeviceView> {
+        [DeviceView::Tree, DeviceView::Graph].into_iter().find(|v| v.name() == value)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
     pub language: String,
     pub appearance: Appearance,
+    pub device_view: DeviceView,
 }
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { language: DEFAULT_LANGUAGE.to_string(), appearance: Appearance::Dark }
+        Settings { language: DEFAULT_LANGUAGE.to_string(), appearance: Appearance::Dark, device_view: DeviceView::Tree }
     }
 }
 
@@ -40,6 +61,7 @@ impl Settings {
             match key.trim() {
                 "language" if LANGUAGES.iter().any(|(tag, _)| *tag == value) => settings.language = value.to_string(),
                 "appearance" => settings.appearance = parse_appearance(value).unwrap_or(settings.appearance),
+                "device_view" => settings.device_view = DeviceView::parse(value).unwrap_or(settings.device_view),
                 _ => {}
             }
         }
@@ -47,7 +69,12 @@ impl Settings {
     }
 
     fn serialize(&self) -> String {
-        format!("language = {}\nappearance = {}\n", self.language, appearance_name(self.appearance))
+        format!(
+            "language = {}\nappearance = {}\ndevice_view = {}\n",
+            self.language,
+            appearance_name(self.appearance),
+            self.device_view.name()
+        )
     }
 }
 
@@ -82,13 +109,13 @@ mod tests {
 
     #[test]
     fn round_trips() {
-        let settings = Settings { language: "es-ES".into(), appearance: Appearance::Light };
+        let settings = Settings { language: "es-ES".into(), appearance: Appearance::Light, device_view: DeviceView::Graph };
         assert_eq!(Settings::parse(&settings.serialize()), settings);
     }
 
     #[test]
     fn ignores_unknown_values() {
-        let settings = Settings::parse("language = xx-XX\nappearance = neon\nother = 1\n");
+        let settings = Settings::parse("language = xx-XX\nappearance = neon\ndevice_view = map\nother = 1\n");
         assert_eq!(settings, Settings::default());
     }
 }

@@ -111,6 +111,17 @@ tree-select = 选择一个设备
     .description = 在树中选择任意节点以查看其全部属性。
 tree-show-bridges = 显示桥接器和总线
 uptime = 已运行 { $days } 天 { $hours } 小时 { $minutes } 分
+view-tree = 树形
+view-graph = 关系图
+graph-hint = 拖动以移动 · Ctrl + 滚轮缩放 · 双击展开
+graph-zoom-in = 放大
+graph-zoom-out = 缩小
+graph-fit = 适应视图
+graph-locate = 居中显示所选设备
+graph-expand-all = 全部展开
+graph-collapse-all = 全部折叠
+graph-expand-node = 点击 + 展开
+graph-collapse-node = 点击 − 折叠
 volume-free = 可用 { $free }
 
 class-system = 系统

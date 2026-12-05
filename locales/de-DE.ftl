@@ -126,6 +126,17 @@ tree-select = Gerät auswählen
     .description = Wähle einen Knoten im Baum, um alle Eigenschaften zu sehen.
 tree-show-bridges = Brücken und Busse anzeigen
 uptime = läuft seit { $days } T. { $hours } Std. { $minutes } Min.
+view-tree = Baum
+view-graph = Graph
+graph-hint = Ziehen zum Verschieben · Strg + Mausrad zum Zoomen · Doppelklick zum Aufklappen
+graph-zoom-in = Vergrößern
+graph-zoom-out = Verkleinern
+graph-fit = An Ansicht anpassen
+graph-locate = Auf ausgewähltes Gerät zentrieren
+graph-expand-all = Alle aufklappen
+graph-collapse-all = Alle zuklappen
+graph-expand-node = auf + klicken zum Aufklappen
+graph-collapse-node = auf − klicken zum Zuklappen
 volume-free = { $free } frei
 
 class-system = System

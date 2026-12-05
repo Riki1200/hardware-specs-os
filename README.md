@@ -28,8 +28,8 @@ helper tools like `lshw`, `lspci`, `dmidecode` or `udevadm`. A full scan of a ty
 | ![Storage](docs/screenshots/storage.png) | ![Graphics](docs/screenshots/graphics.png) |
 | **All devices** | **Light theme** |
 | ![All devices](docs/screenshots/devices.png) | ![Light theme](docs/screenshots/overview-light.png) |
-| **Spanish interface** | |
-| ![Spanish interface](docs/screenshots/overview-es.png) | |
+| **Device graph** | **Spanish interface** |
+| ![Device graph](docs/screenshots/devices-graph.png) | ![Spanish interface](docs/screenshots/overview-es.png) |
 
 ## Features
 
@@ -46,7 +46,10 @@ helper tools like `lshw`, `lspci`, `dmidecode` or `udevadm`. A full scan of a ty
   upload charts.
 - **Audio, Peripherals and System**: sound cards, USB devices and their inputs, batteries (including
   wireless mice and keyboards), motherboard, firmware, Secure Boot and boot mode.
-- **All devices**: the complete hardware tree with search and an option to hide bridges and buses.
+- **All devices**: the complete hardware tree with search and an option to hide bridges and buses, shown
+  either as a classic tree or as an interactive graph. In the graph you can drag to pan, use `Ctrl` + scroll
+  to zoom, click a device to see its details, and expand or collapse branches with the `+N` badges or a
+  double-click.
 - Search on every page, copy a plain-text summary, and export the tree as JSON (`Ctrl+E`).
 - Light, dark and system appearance, and six languages, all remembered between sessions.
 
@@ -142,7 +145,7 @@ Device descriptions, property names and values come from the scanner in English 
 
 ## Settings
 
-Language and appearance are saved to `$XDG_CONFIG_HOME/hardware-specs-os/settings.conf`
+Language, appearance and the device view (tree or graph) are saved to `$XDG_CONFIG_HOME/hardware-specs-os/settings.conf`
 (`~/.config/hardware-specs-os/settings.conf` by default).
 
 ## Keyboard shortcuts
@@ -175,12 +178,12 @@ docs/screenshots/  images used in this README
 
 ## Releases
 
-Pushing a tag such as `v0.2.1` runs the release workflow. It builds `linux-x86_64` and `linux-arm64` binaries and
+Pushing a tag such as `v0.2.2` runs the release workflow. It builds `linux-x86_64` and `linux-arm64` binaries and
 publishes them, with SHA-256 checksums, as a GitHub release:
 
 ```sh
-git tag v0.2.1
-git push origin v0.2.1
+git tag v0.2.2
+git push origin v0.2.2
 ```
 
 ## Development
