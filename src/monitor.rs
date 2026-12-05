@@ -222,6 +222,8 @@ pub struct Gpu {
     pub vram_total: Option<f64>,
     pub core_mhz: Option<f64>,
     pub memory_mhz: Option<f64>,
+    pub temperature: Option<f64>,
+    pub power: Option<f64>,
 }
 
 pub fn read_gpus(drm: &Path) -> Vec<Gpu> {
@@ -247,8 +249,59 @@ pub fn read_gpus(drm: &Path) -> Vec<Gpu> {
                 vram_total: number("mem_info_vram_total").filter(|v| *v > 0.0),
                 core_mhz: read(device.join("pp_dpm_sclk")).as_deref().and_then(active_clock),
                 memory_mhz: read(device.join("pp_dpm_mclk")).as_deref().and_then(active_clock),
+                temperature: None,
+                power: None,
             };
             (gpu.busy.is_some() || gpu.vram_total.is_some()).then_some(gpu)
+        })
+        .collect()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CoreKind {
+    Performance,
+    Efficiency,
+}
+
+pub fn core_kinds(devices: &Path, cpus: &Path, count: usize) -> Vec<Option<CoreKind>> {
+    let mut kinds = vec![None; count];
+    let mut hybrid = false;
+    for (dir, kind) in [("cpu_core", CoreKind::Performance), ("cpu_atom", CoreKind::Efficiency)] {
+        for cpu in fs::read_to_string(devices.join(dir).join("cpus")).map(|s| cpu_list(&s)).unwrap_or_default() {
+            if let Some(slot) = kinds.get_mut(cpu) {
+                *slot = Some(kind);
+                hybrid = true;
+            }
+        }
+    }
+    if hybrid {
+        return kinds;
+    }
+    let capacities: Vec<Option<u32>> =
+        (0..count).map(|i| fs::read_to_string(cpus.join(format!("cpu{i}/cpu_capacity"))).ok()?.trim().parse().ok()).collect();
+    let max = capacities.iter().flatten().copied().max();
+    if capacities.iter().flatten().any(|&c| Some(c) != max) {
+        return capacities.iter().map(|c| c.map(|c| if Some(c) == max { CoreKind::Performance } else { CoreKind::Efficiency })).collect();
+    }
+    kinds
+}
+
+pub fn core_counts(kinds: &[Option<CoreKind>]) -> Option<(usize, usize)> {
+    let count = |kind| kinds.iter().filter(|k| **k == Some(kind)).count();
+    let (performance, efficiency) = (count(CoreKind::Performance), count(CoreKind::Efficiency));
+    (performance > 0 && efficiency > 0).then_some((performance, efficiency))
+}
+
+fn cpu_list(text: &str) -> Vec<usize> {
+    text.trim()
+        .split(',')
+        .filter(|p| !p.is_empty())
+        .flat_map(|part| match part.split_once('-') {
+            Some((a, b)) => match (a.parse::<usize>(), b.parse::<usize>()) {
+                (Ok(a), Ok(b)) => (a..=b).collect(),
+                _ => Vec::new(),
+            },
+            None => part.parse().into_iter().collect(),
         })
         .collect()
 }
@@ -527,6 +580,8 @@ mod tests {
                 vram_total: Some(17_179_869_184.0),
                 core_mhz: Some(2321.0),
                 memory_mhz: Some(1000.0),
+                temperature: None,
+                power: None,
             }]
         );
         assert_eq!(active_clock("0: 400Mhz\n"), None);
@@ -570,5 +625,31 @@ mod tests {
         procfs.file("43/statm", "1 1");
         let processes = read_processes(procfs.path());
         assert_eq!(processes, [ProcessSample { pid: 42, name: "bash".into(), ticks: 10, resident_pages: 20 }]);
+    }
+
+    #[test]
+    fn reads_hybrid_core_kinds() {
+        let sys = TempDir::new();
+        sys.file("devices/cpu_core/cpus", "0-3,8\n").file("devices/cpu_atom/cpus", "4-7\n");
+        let p = Some(CoreKind::Performance);
+        let e = Some(CoreKind::Efficiency);
+        let kinds = core_kinds(&sys.join("devices"), &sys.join("cpu"), 9);
+        assert_eq!(kinds, vec![p, p, p, p, e, e, e, e, p]);
+        assert_eq!(core_counts(&kinds), Some((5, 4)));
+    }
+
+    #[test]
+    fn reads_big_little_capacities() {
+        let sys = TempDir::new();
+        for (i, capacity) in ["446", "446", "1024", "1024"].iter().enumerate() {
+            sys.file(&format!("cpu/cpu{i}/cpu_capacity"), capacity);
+        }
+        let kinds = core_kinds(&sys.join("devices"), &sys.join("cpu"), 4);
+        assert_eq!(core_counts(&kinds), Some((2, 2)));
+        assert_eq!(kinds[0], Some(CoreKind::Efficiency));
+        let uniform = TempDir::new();
+        uniform.file("cpu/cpu0/cpu_capacity", "1024").file("cpu/cpu1/cpu_capacity", "1024");
+        assert_eq!(core_kinds(&uniform.join("devices"), &uniform.join("cpu"), 2), vec![None, None]);
+        assert_eq!(core_counts(&[None, None]), None);
     }
 }

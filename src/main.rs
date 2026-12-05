@@ -1,10 +1,12 @@
 mod app;
+mod bench;
 mod cli;
 mod format;
 mod i18n;
 mod live;
 mod model;
 mod monitor;
+mod nvidia;
 mod scan;
 mod settings;
 #[cfg(test)]

@@ -43,9 +43,10 @@ pub enum Status {
 pub struct Health {
     pub critical_warning: u8,
     pub temperature: Option<f32>,
-    pub spare: u8,
-    pub spare_threshold: u8,
-    pub used: u8,
+    pub spare: Option<u8>,
+    pub spare_threshold: Option<u8>,
+    pub used: Option<u8>,
+    pub reallocated: Option<u64>,
     pub read_bytes: f64,
     pub written_bytes: f64,
     pub power_cycles: u64,
@@ -65,9 +66,10 @@ impl Health {
         Some(Health {
             critical_warning: log[0],
             temperature: (kelvin > 0).then(|| f32::from(kelvin) - 273.15),
-            spare: log[3],
-            spare_threshold: log[4],
-            used: log[5],
+            spare: Some(log[3]),
+            spare_threshold: Some(log[4]),
+            used: Some(log[5]),
+            reallocated: None,
             read_bytes: counter(32) as f64 * DATA_UNIT,
             written_bytes: counter(48) as f64 * DATA_UNIT,
             power_cycles: counter(112),
@@ -79,17 +81,18 @@ impl Health {
     }
 
     pub fn status(&self) -> Status {
-        if self.critical_warning != 0 || self.media_errors > 0 || self.spare < self.spare_threshold {
+        let low_spare = self.spare.zip(self.spare_threshold).is_some_and(|(spare, threshold)| spare < threshold);
+        if self.critical_warning != 0 || self.media_errors > 0 || low_spare {
             Status::Failing
-        } else if self.used >= 90 {
+        } else if self.used.is_some_and(|u| u >= 90) || self.reallocated.is_some_and(|r| r > 0) {
             Status::Worn
         } else {
             Status::Good
         }
     }
 
-    pub fn life_left(&self) -> f32 {
-        1.0 - f32::from(self.used.min(100)) / 100.0
+    pub fn life_left(&self) -> Option<f32> {
+        self.used.map(|used| 1.0 - f32::from(used.min(100)) / 100.0)
     }
 }
 
@@ -142,7 +145,9 @@ pub fn decode(text: &str) -> Vec<(String, Health)> {
                 return None;
             }
             let bytes: Option<Vec<u8>> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(hex.get(i..i + 2)?, 16).ok()).collect();
-            Some((name.to_string(), Health::parse(&bytes?)?))
+            let bytes = bytes?;
+            let health = if name.starts_with("nvme") { Health::parse(&bytes)? } else { super::ata::parse(&bytes)? };
+            Some((name.to_string(), health))
         })
         .collect()
 }
@@ -152,6 +157,15 @@ pub fn controller_of(device: &str) -> Option<String> {
     let rest = name.strip_prefix("nvme")?;
     let number: String = rest.chars().take_while(char::is_ascii_digit).collect();
     (!number.is_empty()).then(|| format!("nvme{number}"))
+}
+
+pub fn drive_of(device: &str) -> Option<String> {
+    controller_of(device).or_else(|| {
+        let name = device.strip_prefix("/dev/").unwrap_or(device);
+        let rest = name.strip_prefix("sd")?;
+        let letters: String = rest.chars().take_while(char::is_ascii_lowercase).collect();
+        (!letters.is_empty()).then(|| format!("sd{letters}"))
+    })
 }
 
 #[cfg(test)]
@@ -178,23 +192,25 @@ mod tests {
     fn parses_the_smart_log() {
         let health = Health::parse(&sample_log()).expect("valid log");
         assert!((health.temperature.expect("temperature") - 39.85).abs() < 0.01);
-        assert_eq!((health.spare, health.spare_threshold, health.used), (100, 10, 3));
+        assert_eq!((health.spare, health.spare_threshold, health.used), (Some(100), Some(10), Some(3)));
         assert_eq!(health.read_bytes, 2_000_000.0 * DATA_UNIT);
         assert_eq!(health.written_bytes, 4_000_000.0 * DATA_UNIT);
         assert_eq!((health.power_cycles, health.power_on_hours, health.unsafe_shutdowns), (850, 4321, 12));
         assert_eq!((health.media_errors, health.error_entries), (0, 7));
         assert_eq!(health.status(), Status::Good);
-        assert!((health.life_left() - 0.97).abs() < 1e-6);
+        assert!((health.life_left().expect("life") - 0.97).abs() < 1e-6);
         assert_eq!(Health::parse(&[0; 100]), None);
     }
 
     #[test]
     fn rates_drive_condition() {
         let good = Health::parse(&sample_log()).expect("valid log");
-        assert_eq!(Health { used: 95, ..good.clone() }.status(), Status::Worn);
+        assert_eq!(Health { used: Some(95), ..good.clone() }.status(), Status::Worn);
+        assert_eq!(Health { reallocated: Some(3), ..good.clone() }.status(), Status::Worn);
+        assert_eq!(Health { used: None, spare: None, ..good.clone() }.status(), Status::Good);
         assert_eq!(Health { media_errors: 1, ..good.clone() }.status(), Status::Failing);
         assert_eq!(Health { critical_warning: 0x04, ..good.clone() }.status(), Status::Failing);
-        assert_eq!(Health { spare: 5, ..good }.status(), Status::Failing);
+        assert_eq!(Health { spare: Some(5), ..good }.status(), Status::Failing);
     }
 
     #[test]
@@ -217,5 +233,8 @@ mod tests {
         assert_eq!(controller_of("/dev/nvme0n1").as_deref(), Some("nvme0"));
         assert_eq!(controller_of("nvme12n3").as_deref(), Some("nvme12"));
         assert_eq!(controller_of("/dev/sda"), None);
+        assert_eq!(drive_of("/dev/sdb").as_deref(), Some("sdb"));
+        assert_eq!(drive_of("/dev/nvme1n1").as_deref(), Some("nvme1"));
+        assert_eq!(drive_of("/dev/mmcblk0"), None);
     }
 }

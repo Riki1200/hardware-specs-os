@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 
-use cpui::{CursorIcon, IconName, Ui, t};
+use cpui::{CursorIcon, FileDialog, IconName, Ui, t};
 
 use super::HwApp;
 use super::baseline::{compare, fingerprint};
@@ -8,6 +8,7 @@ use super::cards::{device_card, device_grid, empty_state, stat_tile};
 use super::categories::{AudioKind, Bus, Category, Peripheral, buses, group_by};
 use super::charts::{Breakdown, Slice, breakdown, count, group_header};
 use super::graph::graph_view;
+use super::insights;
 use super::page::Page;
 use super::theme::{self, class_icon};
 use super::widgets::icon_chip;
@@ -15,6 +16,7 @@ use crate::i18n;
 use crate::model::{Class, Node};
 use crate::scan::Scan;
 
+pub const COMPARE_DIALOG: &str = "compare";
 const GROUP_MIN_WIDTH: f32 = 420.0;
 const CHART_MIN_WIDTH: f32 = 440.0;
 const USB_MAP_HEIGHT: f32 = 560.0;
@@ -151,6 +153,7 @@ impl HwApp {
 
     pub(super) fn system(&mut self, ui: &mut Ui<'_>, scan: &Scan) {
         self.changes_card(ui, scan);
+        self.compare_card(ui, scan);
         self.listing(ui, scan, Page::System);
     }
 
@@ -179,31 +182,74 @@ impl HwApp {
                 });
                 return;
             }
-            ui.grid(380).w_fill().gap(12).children(|ui| {
-                for (key, icon, color, items) in [
-                    ("changes-added", IconName::PlusCircle, theme::COOL, &changes.added),
-                    ("changes-removed", IconName::MinusCircle, theme::HOT, &changes.removed),
-                ] {
-                    if items.is_empty() {
+            difference_lists(ui, [("changes-added", &changes.added), ("changes-removed", &changes.removed)]);
+        });
+        if save {
+            self.save_baseline(ui, scan);
+        }
+    }
+
+    fn compare_card(&mut self, ui: &mut Ui<'_>, scan: &Scan) {
+        if let Some([path]) = ui.file_dialog_result(COMPARE_DIALOG) {
+            let path = path.clone();
+            match std::fs::read_to_string(&path).ok().and_then(|text| Node::parse_export(&text)) {
+                Some(root) => {
+                    let name = path.file_stem().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                    self.comparison = Some(super::Comparison { name, root });
+                }
+                None => drop(ui.toast(t!("toast-compare-failed")).description(path.display().to_string()).danger()),
+            }
+        }
+        let mut close = false;
+        ui.card().children(|ui| {
+            ui.row().w_fill().gap(10).items_center().children(|ui| {
+                icon_chip(ui, IconName::Compare, theme::CONNECTIVITY, 14.0);
+                ui.heading(t!("compare-title"));
+                ui.spacer();
+                if self.comparison.is_some() && ui.button(t!("compare-close")).icon(IconName::Close).small().ghost().clicked() {
+                    close = true;
+                }
+                let open = ui.button(t!("compare-open")).icon(IconName::FileOpen).small().outline();
+                if open.tooltip(t!("compare-open.tooltip")).clicked() {
+                    open_compare_dialog(ui);
+                }
+            });
+            let Some(comparison) = &self.comparison else {
+                ui.text(t!("compare-empty")).text_sm().muted();
+                return;
+            };
+            let t = ui.theme();
+            ui.column().w_fill().gap(0).rounded(8).border(1, t.border).children(|ui| {
+                ui.row().w_fill().gap(12).px(12).py(8).bg(t.muted).children(|ui| {
+                    ui.text("").w(140);
+                    ui.text(t!("compare-this", name = self.live.hostname.as_str())).text_sm().font_semibold().w_fill();
+                    ui.text(comparison.name.as_str()).text_sm().font_semibold().w_fill();
+                });
+                for fact in insights::Fact::ALL {
+                    let here = insights::fact(&scan.root, fact);
+                    let there = insights::fact(&comparison.root, fact);
+                    if here.is_empty() && there.is_empty() {
                         continue;
                     }
-                    ui.column().w_fill().gap(6).p(12).rounded(8).bg(color.alpha(0.07)).children(|ui| {
-                        ui.row().gap(8).items_center().children(|ui| {
-                            ui.icon(icon).size(16).text_color(color);
-                            ui.text(t!(key, count = items.len())).font_semibold();
-                        });
-                        for item in items.iter().take(CHANGES_SHOWN) {
-                            ui.text(item).text_sm().truncate().w_fill();
-                        }
-                        if items.len() > CHANGES_SHOWN {
-                            ui.text(t!("changes-more", count = items.len() - CHANGES_SHOWN)).text_sm().muted();
+                    let differs = here != there;
+                    ui.row().w_fill().gap(12).px(12).py(8).items_start().children(|ui| {
+                        ui.text(i18n::text(fact.id())).text_sm().muted().w(140);
+                        for value in [here, there] {
+                            let text = if value.is_empty() { "—".to_string() } else { value };
+                            ui.text(text).text_sm().when(differs, |s| s.font_semibold()).w_fill();
                         }
                     });
                 }
             });
+            let changes = compare(&fingerprint(&comparison.root), &fingerprint(&scan.root));
+            if changes.is_empty() {
+                ui.text(t!("compare-same")).text_sm().font_medium();
+            } else {
+                difference_lists(ui, [("compare-only-here", &changes.added), ("compare-only-there", &changes.removed)]);
+            }
         });
-        if save {
-            self.save_baseline(ui, scan);
+        if close {
+            self.comparison = None;
         }
     }
 
@@ -330,4 +376,36 @@ fn device_row(ui: &mut Ui<'_>, node: &Node, category: Category, bus: Bus, select
         ui.set_cursor(CursorIcon::Pointer);
     }
     response.clicked()
+}
+
+pub fn open_compare_dialog(ui: &mut Ui<'_>) {
+    let mut dialog = FileDialog::open_file().filter("JSON", &["json"]);
+    if let Some(dir) = super::export::download_dir() {
+        dialog = dialog.directory(dir);
+    }
+    ui.show_file_dialog(COMPARE_DIALOG, dialog);
+}
+
+fn difference_lists(ui: &mut Ui<'_>, lists: [(&str, &Vec<String>); 2]) {
+    ui.grid(380).w_fill().gap(12).children(|ui| {
+        for ((key, items), (icon, color)) in
+            lists.into_iter().zip([(IconName::PlusCircle, theme::COOL), (IconName::MinusCircle, theme::HOT)])
+        {
+            if items.is_empty() {
+                continue;
+            }
+            ui.column().w_fill().gap(6).p(12).rounded(8).bg(color.alpha(0.07)).children(|ui| {
+                ui.row().gap(8).items_center().children(|ui| {
+                    ui.icon(icon).size(16).text_color(color);
+                    ui.text(t!(key, count = items.len())).font_semibold();
+                });
+                for item in items.iter().take(CHANGES_SHOWN) {
+                    ui.text(item).text_sm().truncate().w_fill();
+                }
+                if items.len() > CHANGES_SHOWN {
+                    ui.text(t!("changes-more", count = items.len() - CHANGES_SHOWN)).text_sm().muted();
+                }
+            });
+        }
+    });
 }

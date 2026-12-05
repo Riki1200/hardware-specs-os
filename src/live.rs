@@ -2,11 +2,13 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::CString;
 use std::fs;
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use crate::monitor::{self, Battery, Chip, Gpu, Kind, Process};
+use crate::monitor::{self, Battery, Chip, CoreKind, Gpu, Kind, Process};
 
 pub const HISTORY: usize = 90;
+pub const LONG_HISTORY: usize = 180;
+pub const LONG_STEP: Duration = Duration::from_secs(10);
 
 #[derive(Default, Clone, Copy)]
 struct CpuTimes {
@@ -69,6 +71,9 @@ pub struct Live {
     pub traffic: HashMap<String, Traffic>,
     pub chips: Vec<Chip>,
     pub sensor_history: HashMap<String, Vec<f32>>,
+    pub long_history: HashMap<String, Vec<f32>>,
+    pub core_kinds: Vec<Option<CoreKind>>,
+    last_long: Option<Instant>,
     pub batteries: Vec<Battery>,
     pub on_ac: Option<bool>,
     pub gpus: Vec<Gpu>,
@@ -127,9 +132,15 @@ impl Live {
         (self.cpu_temperature, self.gpu_temperature) = temperatures(Path::new("/sys/class/hwmon"));
         self.uptime_seconds = parse_uptime(&read_trimmed("/proc/uptime"));
         self.load = parse_load(&read_trimmed("/proc/loadavg"));
-        self.sample_sensors(monitor::read_chips(Path::new("/sys/class/hwmon")));
+        self.sample_sensors(monitor::read_chips(Path::new("/sys/class/hwmon")), now);
         (self.batteries, self.on_ac) = monitor::read_batteries(Path::new("/sys/class/power_supply"));
-        self.sample_gpus(monitor::read_gpus(Path::new("/sys/class/drm")));
+        let mut gpus = monitor::read_gpus(Path::new("/sys/class/drm"));
+        for gpu in crate::nvidia::read_gpus() {
+            if !gpus.iter().any(|g| g.slot == gpu.slot) {
+                gpus.push(gpu);
+            }
+        }
+        self.sample_gpus(gpus);
         self.sample_disk_io(&read_trimmed("/proc/diskstats"), elapsed);
         if self.track_processes {
             self.sample_processes(now);
@@ -138,10 +149,17 @@ impl Live {
         }
     }
 
-    fn sample_sensors(&mut self, chips: Vec<Chip>) {
+    fn sample_sensors(&mut self, chips: Vec<Chip>, now: Instant) {
+        let long = self.last_long.is_none_or(|t| now.duration_since(t) >= LONG_STEP);
+        if long {
+            self.last_long = Some(now);
+        }
         for reading in chips.iter().flat_map(|c| &c.readings) {
             if matches!(reading.kind, Kind::Temperature | Kind::Fan | Kind::Power) {
                 push(self.sensor_history.entry(reading.key.clone()).or_default(), reading.value as f32);
+                if long {
+                    push_limited(self.long_history.entry(reading.key.clone()).or_default(), reading.value as f32, LONG_HISTORY);
+                }
             }
         }
         self.chips = chips;
@@ -194,6 +212,9 @@ impl Live {
             if let Some((total, cores)) = usage.split_first() {
                 self.cpu = *total;
                 self.cores = cores.to_vec();
+            }
+            if self.core_kinds.len() != self.cores.len() {
+                self.core_kinds = monitor::core_kinds(Path::new("/sys/devices"), Path::new("/sys/devices/system/cpu"), self.cores.len());
             }
             push(&mut self.cpu_history, self.cpu);
         }
@@ -312,8 +333,12 @@ fn read_trimmed(path: impl AsRef<Path>) -> String {
 }
 
 fn push(history: &mut Vec<f32>, value: f32) {
-    if history.len() >= HISTORY {
-        history.remove(0);
+    push_limited(history, value, HISTORY);
+}
+
+fn push_limited(history: &mut Vec<f32>, value: f32, limit: usize) {
+    if history.len() >= limit {
+        history.drain(..=history.len() - limit);
     }
     history.push(value);
 }

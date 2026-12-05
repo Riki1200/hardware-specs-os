@@ -5,16 +5,17 @@ use super::cards::{device_card, device_grid, empty_state, mini_stats, section_ti
 use super::categories::{DiskKind, FlagGroup, NetworkKind, group_by};
 use super::charts::{Breakdown, Slice, breakdown, count, group_header};
 use super::graph::{ZOOM_STEP, graph_view};
+use super::insights;
 use super::page::Page;
 use super::theme::{self, class_icon, filesystem_color};
-use super::widgets::{Segment, Series, Slot, bar, core_bars, dot, memory_slot, ring, segmented_bar, sparkline};
+use super::widgets::{Segment, Series, Slot, bar, core_bars, core_color, dot, memory_slot, ring, segmented_bar, sparkline};
 use crate::format;
 use crate::i18n;
 use crate::live::HISTORY;
 use crate::model::{Class, Node};
-use crate::monitor::{Chip, ChipKind, Gpu, Kind};
-use crate::scan::Scan;
+use crate::monitor::{self, Chip, ChipKind, CoreKind, Gpu, Kind};
 use crate::scan::nvme::{self, Health, Status};
+use crate::scan::{self, Scan};
 use crate::settings::DeviceView;
 
 const TREE_WIDTH: f32 = 440.0;
@@ -37,9 +38,21 @@ impl HwApp {
         ui.card().children(|ui| {
             ui.row().w_fill().justify_between().items_center().children(|ui| {
                 ui.heading(t!("cpu-per-thread", count = live.cores.len()));
-                ui.text(t!("cpu-per-thread.legend")).text_sm().muted();
+                ui.row().gap(12).items_center().children(|ui| {
+                    if let Some((performance, efficiency)) = monitor::core_counts(&live.core_kinds) {
+                        for (kind, count, key) in
+                            [(CoreKind::Performance, performance, "cpu-performance"), (CoreKind::Efficiency, efficiency, "cpu-efficiency")]
+                        {
+                            ui.row().gap(6).items_center().children(|ui| {
+                                ui.container(Style::default().w(10).h(10).rounded(3).bg(core_color(kind)));
+                                ui.text(t!(key, count = count)).text_sm();
+                            });
+                        }
+                    }
+                    ui.text(t!("cpu-per-thread.legend")).text_sm().muted();
+                });
             });
-            core_bars(ui, &live.cores, &live.frequencies_mhz);
+            core_bars(ui, &live.cores, &live.frequencies_mhz, &live.core_kinds);
         });
         ui.grid(380).w_fill().gap(16).children(|ui| {
             ui.card().children(|ui| {
@@ -96,7 +109,20 @@ impl HwApp {
                 let value = bank.config("type").map_or_else(|| speed.to_string(), |kind| format!("{kind}-{rate}"));
                 stat_tile(ui, i18n::text("memory-speed"), value, theme::MEMORY);
             }
+            let bank_refs: Vec<&Node> = banks.iter().map(|b| **b).collect();
+            if let Some(channels) = insights::memory_channels(&bank_refs) {
+                stat_tile(ui, i18n::text("memory-channels"), i18n::text(insights::channel_key(channels)), theme::MEMORY);
+            }
         });
+        let bank_refs: Vec<&Node> = banks.iter().map(|b| **b).collect();
+        if let Some(speed) = insights::memory_speed(&bank_refs).filter(insights::MemorySpeed::below_rated) {
+            ui.alert(t!("memory-below-rated", configured = speed.configured, rated = speed.rated))
+                .title(t!("memory-below-rated.title"))
+                .warning();
+        }
+        if insights::memory_channels(&bank_refs) == Some(1) && populated.len() > 1 {
+            ui.alert(t!("memory-single-channel")).title(t!("memory-single-channel.title"));
+        }
 
         if !banks.is_empty() {
             ui.card().children(|ui| {
@@ -270,7 +296,7 @@ impl HwApp {
         let volumes: Vec<&Node> = disk.children.iter().filter(|c| c.class == Class::Volume).collect();
         let device = disk.logicalname.first().map(String::as_str).unwrap_or_default();
         let io = self.live.disk_io.iter().find(|d| device.strip_prefix("/dev/") == Some(d.name.as_str()));
-        let nvme_controller = nvme::controller_of(device);
+        let drive = nvme::drive_of(device).filter(|d| d.starts_with("nvme") || scan::is_ata(d));
         let mut wants_health = false;
         ui.card().children(|ui| {
             ui.row().w_fill().gap(14).items_center().children(|ui| {
@@ -293,7 +319,7 @@ impl HwApp {
                     ui.text(t!("activity-write", rate = format::rate(io.write_rate))).text_sm().font_medium();
                 });
             }
-            if let Some(name) = &nvme_controller {
+            if let Some(name) = &drive {
                 match self.health.get(name) {
                     Some(health) => health_block(ui, health),
                     None => wants_health = self.health_prompt(ui),
@@ -546,11 +572,11 @@ fn gpu_live(ui: &mut Ui<'_>, stats: Option<&Gpu>, chip: Option<&Chip>, history: 
     if let Some(mhz) = stats.and_then(|s| s.memory_mhz) {
         items.push((i18n::text("gpu-memory-clock"), format!("{mhz:.0} MHz")));
     }
-    if let Some(power) = reading(Kind::Power) {
-        items.push((i18n::text("gpu-power"), format!("{:.0} W", power.value)));
+    if let Some(power) = reading(Kind::Power).map(|r| r.value).or(stats.and_then(|s| s.power)) {
+        items.push((i18n::text("gpu-power"), format!("{power:.0} W")));
     }
-    if let Some(temperature) = reading(Kind::Temperature) {
-        items.push((i18n::text("gpu-temperature-short"), format!("{:.0} °C", temperature.value)));
+    if let Some(temperature) = reading(Kind::Temperature).map(|r| r.value).or(stats.and_then(|s| s.temperature)) {
+        items.push((i18n::text("gpu-temperature-short"), format!("{temperature:.0} °C")));
     }
     if let Some(fan) = reading(Kind::Fan) {
         items.push((i18n::text("gpu-fan"), format!("{:.0} RPM", fan.value)));
@@ -587,22 +613,33 @@ fn health_block(ui: &mut Ui<'_>, health: &Health) {
                 Status::Failing => drop(badge.danger()),
             }
         });
-        ui.row().w_fill().justify_between().children(|ui| {
-            ui.text(t!("health-life")).text_sm().muted();
-            ui.text(format!("{:.0}%", health.life_left() * 100.0)).text_sm().font_semibold();
-        });
-        bar(ui, "health-life", health.life_left(), color);
+        if let Some(life) = health.life_left() {
+            ui.row().w_fill().justify_between().children(|ui| {
+                ui.text(t!("health-life")).text_sm().muted();
+                ui.text(format!("{:.0}%", life * 100.0)).text_sm().font_semibold();
+            });
+            bar(ui, "health-life", life, color);
+        }
         let mut items = Vec::new();
         if let Some(celsius) = health.temperature {
             items.push((i18n::text("health-temperature"), format!("{celsius:.0} °C")));
         }
         items.push((i18n::text("health-hours"), format::duration_hours(health.power_on_hours)));
-        items.push((i18n::text("health-written"), format::bytes(health.written_bytes)));
-        items.push((i18n::text("health-read"), format::bytes(health.read_bytes)));
+        if health.written_bytes > 0.0 {
+            items.push((i18n::text("health-written"), format::bytes(health.written_bytes)));
+        }
+        if health.read_bytes > 0.0 {
+            items.push((i18n::text("health-read"), format::bytes(health.read_bytes)));
+        }
         items.push((i18n::text("health-cycles"), health.power_cycles.to_string()));
         items.push((i18n::text("health-unsafe"), health.unsafe_shutdowns.to_string()));
         items.push((i18n::text("health-errors"), health.media_errors.to_string()));
-        items.push((i18n::text("health-spare"), format!("{}%", health.spare)));
+        if let Some(reallocated) = health.reallocated {
+            items.push((i18n::text("health-reallocated"), reallocated.to_string()));
+        }
+        if let Some(spare) = health.spare {
+            items.push((i18n::text("health-spare"), format!("{spare}%")));
+        }
         mini_stats(ui, items, color);
     });
 }

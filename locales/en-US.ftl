@@ -304,7 +304,7 @@ health-temperature = Temperature
 health-hours = Powered on
 health-written = Data written
 health-read = Read health
-    .tooltip = Ask for administrator access to read the SMART data of NVMe drives
+    .tooltip = Ask for administrator access to read the SMART data of NVMe and SATA drives
 health-cycles = Power cycles
 health-unsafe = Unsafe shutdowns
 health-errors = Media errors
@@ -332,6 +332,117 @@ changes-removed = { $count ->
     }
 changes-more = +{ $count } more
 volume-free = { $free } free
+page-benchmark = Benchmark
+    .subtitle = Quick tests for processor, memory and disk
+action-settings = Settings
+    .tooltip = Language, appearance, refresh rate and alerts
+action-sidebar = Toggle sidebar
+settings-title = Settings
+settings-description = Saved automatically and kept between sessions.
+settings-refresh = Refresh rate
+    .description = Slower rates use less processor time, useful on older computers. Updates also slow down while the window is in the background.
+refresh-realtime = Real time (every second)
+refresh-balanced = Balanced (every 2 seconds)
+refresh-saver = Power saver (every 5 seconds)
+settings-alerts = Show alert notifications
+    .description = High temperatures, failing drives, full disks and worn batteries pop up once per session.
+settings-compact = Compact sidebar (icons only)
+settings-shortcuts = Keyboard shortcuts
+settings-done = Done
+palette-title = Search everything
+    .tooltip = Find any page, device or action (Ctrl+K)
+palette-placeholder = Type a page, device or action…
+palette-empty = Nothing matches.
+palette-page = Page
+palette-action = Action
+palette-move = move
+palette-open = open
+palette-close = close
+alerts-title = Alerts
+alerts-none = Everything looks fine.
+alert-hot = { $sensor } is running hot
+    .detail = { $value } with a limit of { $limit }
+alert-drive-failing = { $name } reports errors
+alert-drive-worn = { $name } is wearing out
+alert-drive-life = { $life } of its life left. Back up your data.
+alert-drive-unknown = Back up your data and check the drive.
+alert-battery = { $name } has lost capacity
+    .detail = It holds { $health } of its original charge.
+alert-changes = Hardware changed since your reference
+    .detail = { $added } added · { $removed } removed
+alert-link = { $device } uses fewer PCIe lanes than it supports
+    .detail = Running at { $current }, capable of { $max }. Check the slot it is in.
+alert-memory-full = Memory is almost full
+    .detail = { $percent } in use. Close some apps to keep things fast.
+alert-disk-full = { $mount } is almost full
+    .detail = { $percent } used
+overview-pinned = Pinned sensors
+sensors-span = History
+sensors-span-short = Last 90 seconds
+sensors-span-long = Last 30 minutes
+sensors-pin = Pin to the overview
+sensors-unpin = Unpin
+sensors-pin-hint = Pin a reading to watch it on the overview
+cpu-performance = { $count ->
+        [one] { $count } performance thread
+       *[other] { $count } performance threads
+    }
+cpu-efficiency = { $count ->
+        [one] { $count } efficiency thread
+       *[other] { $count } efficiency threads
+    }
+memory-channels = Channel mode
+memory-channel-single = Single channel
+memory-channel-dual = Dual channel
+memory-channel-triple = Triple channel
+memory-channel-quad = Quad channel
+memory-channel-many = Multi-channel
+memory-below-rated = The memory runs at { $configured } MT/s but is rated for { $rated } MT/s. Enabling the XMP or EXPO profile in the firmware setup can make it faster.
+    .title = Memory below its rated speed
+memory-single-channel = All modules share one memory channel. Moving them to slots on different channels (see the motherboard manual) can almost double memory bandwidth.
+    .title = Memory runs in single channel
+health-check = Check drive health
+health-reallocated = Reallocated sectors
+bench-title = How fast is this computer?
+bench-intro = Runs short processor, memory and disk tests (about 10 seconds) and keeps your results to compare after upgrades or changes. Close heavy apps first for steady numbers.
+bench-run = Run benchmark
+bench-again = Run again
+bench-running = Running…
+bench-not-run = Not run yet
+bench-points = points
+bench-best = Best on this computer: { $score }
+bench-vs-previous = { $change } vs last run
+bench-history = Previous runs
+bench-disk-failed = The disk test could not run
+bench-cpu-single = Single-core
+    .description = Integer math on one thread: how responsive everyday apps feel
+bench-cpu-multi = Multi-core
+    .description = The same work on every thread: compiling, rendering and encoding
+bench-memory = Memory bandwidth
+    .description = Copies a 64 MiB block over and over
+bench-disk-write = Disk write
+    .description = Writes a 256 MiB file to your home drive
+bench-disk-read = Disk read
+    .description = Reads the same file back, bypassing the cache
+toast-bench-done = Benchmark finished
+toast-bench-failed = Could not save the results
+compare-title = Compare with another computer
+compare-empty = Export the hardware (Ctrl+E) on another computer, copy the JSON file here and open it to see the differences.
+compare-open = Open export…
+    .tooltip = Choose a JSON file exported by this app or by lshw -json
+compare-close = Clear
+compare-this = This computer ({ $name })
+compare-machine = Computer
+compare-same = Both computers have the same devices.
+compare-only-here = { $count ->
+        [one] { $count } only here
+       *[other] { $count } only here
+    }
+compare-only-there = { $count ->
+        [one] { $count } only there
+       *[other] { $count } only there
+    }
+toast-compare-failed = That file is not a hardware export
 
 class-system = System
 class-bus = Bus

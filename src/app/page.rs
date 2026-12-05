@@ -15,12 +15,13 @@ pub enum Page {
     Peripherals,
     Sensors,
     Activity,
+    Benchmark,
     System,
     Devices,
 }
 
 impl Page {
-    pub const ALL: [Page; 12] = [
+    pub const ALL: [Page; 13] = [
         Page::Overview,
         Page::Processor,
         Page::Memory,
@@ -31,6 +32,7 @@ impl Page {
         Page::Peripherals,
         Page::Sensors,
         Page::Activity,
+        Page::Benchmark,
         Page::System,
         Page::Devices,
     ];
@@ -47,6 +49,7 @@ impl Page {
             Page::Peripherals => "page-peripherals",
             Page::Sensors => "page-sensors",
             Page::Activity => "page-activity",
+            Page::Benchmark => "page-benchmark",
             Page::System => "page-system",
             Page::Devices => "page-devices",
         }
@@ -64,6 +67,7 @@ impl Page {
             Page::Peripherals => IconName::Usb,
             Page::Sensors => IconName::Flame,
             Page::Activity => IconName::Timer,
+            Page::Benchmark => IconName::Rocket,
             Page::System => IconName::Server,
             Page::Devices => IconName::ListTree,
         }
@@ -81,6 +85,7 @@ impl Page {
             Page::Peripherals => theme::PERIPHERAL,
             Page::Sensors => theme::PLATFORM,
             Page::Activity => theme::CONNECTIVITY,
+            Page::Benchmark => theme::ACCENT,
         }
     }
 
@@ -94,16 +99,16 @@ impl Page {
     }
 
     pub const fn searchable(self) -> bool {
-        !matches!(self, Page::Overview)
+        !matches!(self, Page::Overview | Page::Benchmark)
     }
 
     pub const fn counted(self) -> bool {
-        !matches!(self, Page::Overview | Page::Sensors | Page::Activity)
+        !matches!(self, Page::Overview | Page::Sensors | Page::Activity | Page::Benchmark)
     }
 
     pub fn includes(self, node: &Node) -> bool {
         match self {
-            Page::Overview | Page::Devices | Page::Sensors | Page::Activity => false,
+            Page::Overview | Page::Devices | Page::Sensors | Page::Activity | Page::Benchmark => false,
             Page::Processor => node.class == Class::Processor || node.is_cache(),
             Page::Memory => node.class == Class::Memory && !node.is_cache() && !node.is_firmware(),
             Page::Graphics => matches!(node.class, Class::Display | Class::Monitor),

@@ -25,6 +25,21 @@ impl HwApp {
     pub(super) fn overview(&mut self, ui: &mut Ui<'_>, scan: &Scan) {
         let nodes = scan.root.flatten();
         self.hero(ui, scan);
+        if !self.alerts.is_empty() {
+            let mut opened = None;
+            ui.card().children(|ui| {
+                ui.row().w_fill().gap(10).items_center().children(|ui| {
+                    icon_chip(ui, IconName::Bell, theme::WARM, 14.0);
+                    ui.heading(t!("alerts-title"));
+                    ui.badge(self.alerts.len().to_string());
+                });
+                opened = self.alert_list(ui, 4);
+            });
+            if let Some(index) = opened {
+                self.open_alert(index, Some(scan));
+            }
+        }
+        self.pinned(ui);
         self.gauges(ui);
         self.history(ui);
         self.composition(ui, scan);

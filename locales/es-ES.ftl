@@ -304,7 +304,7 @@ health-temperature = Temperatura
 health-hours = Encendida
 health-written = Datos escritos
 health-read = Leer salud
-    .tooltip = Pedir acceso de administrador para leer los datos SMART de las unidades NVMe
+    .tooltip = Pedir acceso de administrador para leer los datos SMART de las unidades NVMe y SATA
 health-cycles = Ciclos de encendido
 health-unsafe = Apagados inseguros
 health-errors = Errores de medio
@@ -332,6 +332,117 @@ changes-removed = { $count ->
     }
 changes-more = +{ $count } más
 volume-free = { $free } libres
+page-benchmark = Rendimiento
+    .subtitle = Pruebas rápidas de procesador, memoria y disco
+action-settings = Ajustes
+    .tooltip = Idioma, apariencia, frecuencia de actualización y alertas
+action-sidebar = Mostrar u ocultar la barra lateral
+settings-title = Ajustes
+settings-description = Se guardan solos y se conservan entre sesiones.
+settings-refresh = Frecuencia de actualización
+    .description = Las frecuencias más lentas usan menos procesador, útil en equipos viejos. Las actualizaciones también se reducen cuando la ventana está en segundo plano.
+refresh-realtime = Tiempo real (cada segundo)
+refresh-balanced = Equilibrado (cada 2 segundos)
+refresh-saver = Ahorro (cada 5 segundos)
+settings-alerts = Mostrar notificaciones de alertas
+    .description = Temperaturas altas, discos con fallos, discos llenos y baterías gastadas se avisan una vez por sesión.
+settings-compact = Barra lateral compacta (solo iconos)
+settings-shortcuts = Atajos de teclado
+settings-done = Listo
+palette-title = Buscar todo
+    .tooltip = Encontrar cualquier página, dispositivo o acción (Ctrl+K)
+palette-placeholder = Escribe una página, dispositivo o acción…
+palette-empty = No hay coincidencias.
+palette-page = Página
+palette-action = Acción
+palette-move = mover
+palette-open = abrir
+palette-close = cerrar
+alerts-title = Alertas
+alerts-none = Todo se ve bien.
+alert-hot = { $sensor } está muy caliente
+    .detail = { $value } con un límite de { $limit }
+alert-drive-failing = { $name } informa errores
+alert-drive-worn = { $name } se está desgastando
+alert-drive-life = Le queda { $life } de vida. Haz una copia de tus datos.
+alert-drive-unknown = Haz una copia de tus datos y revisa la unidad.
+alert-battery = { $name } ha perdido capacidad
+    .detail = Conserva el { $health } de su carga original.
+alert-changes = El hardware cambió desde tu referencia
+    .detail = { $added } agregados · { $removed } quitados
+alert-link = { $device } usa menos líneas PCIe de las que admite
+    .detail = Funciona a { $current } y admite { $max }. Revisa en qué ranura está.
+alert-memory-full = La memoria está casi llena
+    .detail = { $percent } en uso. Cierra algunas apps para mantener la velocidad.
+alert-disk-full = { $mount } está casi lleno
+    .detail = { $percent } usado
+overview-pinned = Sensores fijados
+sensors-span = Historial
+sensors-span-short = Últimos 90 segundos
+sensors-span-long = Últimos 30 minutos
+sensors-pin = Fijar en el resumen
+sensors-unpin = Quitar de fijados
+sensors-pin-hint = Fija una lectura para verla en el resumen
+cpu-performance = { $count ->
+        [one] { $count } hilo de rendimiento
+       *[other] { $count } hilos de rendimiento
+    }
+cpu-efficiency = { $count ->
+        [one] { $count } hilo de eficiencia
+       *[other] { $count } hilos de eficiencia
+    }
+memory-channels = Modo de canal
+memory-channel-single = Canal simple
+memory-channel-dual = Doble canal
+memory-channel-triple = Triple canal
+memory-channel-quad = Cuádruple canal
+memory-channel-many = Multicanal
+memory-below-rated = La memoria funciona a { $configured } MT/s pero admite { $rated } MT/s. Activar el perfil XMP o EXPO en la BIOS puede hacerla más rápida.
+    .title = Memoria por debajo de su velocidad
+memory-single-channel = Todos los módulos comparten un canal. Moverlos a ranuras de canales distintos (mira el manual de la placa) puede casi duplicar el ancho de banda.
+    .title = La memoria funciona en canal simple
+health-check = Revisar la salud de los discos
+health-reallocated = Sectores reasignados
+bench-title = ¿Qué tan rápido es este equipo?
+bench-intro = Ejecuta pruebas cortas de procesador, memoria y disco (unos 10 segundos) y guarda los resultados para comparar después de mejoras o cambios. Cierra apps pesadas antes para tener cifras estables.
+bench-run = Ejecutar prueba
+bench-again = Ejecutar de nuevo
+bench-running = Ejecutando…
+bench-not-run = Aún no ejecutada
+bench-points = puntos
+bench-best = Mejor en este equipo: { $score }
+bench-vs-previous = { $change } vs la anterior
+bench-history = Ejecuciones anteriores
+bench-disk-failed = No se pudo ejecutar la prueba de disco
+bench-cpu-single = Un núcleo
+    .description = Cálculo entero en un hilo: qué tan ágiles se sienten las apps del día a día
+bench-cpu-multi = Varios núcleos
+    .description = El mismo trabajo en todos los hilos: compilar, renderizar y codificar
+bench-memory = Ancho de banda de memoria
+    .description = Copia un bloque de 64 MiB una y otra vez
+bench-disk-write = Escritura en disco
+    .description = Escribe un archivo de 256 MiB en la unidad de tu carpeta personal
+bench-disk-read = Lectura de disco
+    .description = Vuelve a leer el mismo archivo sin usar la caché
+toast-bench-done = Prueba terminada
+toast-bench-failed = No se pudieron guardar los resultados
+compare-title = Comparar con otro equipo
+compare-empty = Exporta el hardware (Ctrl+E) en otro equipo, copia aquí el archivo JSON y ábrelo para ver las diferencias.
+compare-open = Abrir exportación…
+    .tooltip = Elige un archivo JSON exportado por esta app o por lshw -json
+compare-close = Quitar
+compare-this = Este equipo ({ $name })
+compare-machine = Equipo
+compare-same = Ambos equipos tienen los mismos dispositivos.
+compare-only-here = { $count ->
+        [one] { $count } solo aquí
+       *[other] { $count } solo aquí
+    }
+compare-only-there = { $count ->
+        [one] { $count } solo allí
+       *[other] { $count } solo allí
+    }
+toast-compare-failed = Ese archivo no es una exportación de hardware
 
 class-system = Sistema
 class-bus = Bus

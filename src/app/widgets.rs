@@ -2,7 +2,8 @@ use std::f32::consts::PI;
 
 use cpui::{Color, FillRule, Font, IconName, LineCap, Path, Rect, Sizing, StrokeStyle, Ui};
 
-use super::theme::{GOLD, load_color};
+use super::theme::{self, GOLD, load_color};
+use crate::monitor::CoreKind;
 
 const RING_SIZE: f32 = 150.0;
 const RING_STROKE: f32 = 11.0;
@@ -86,9 +87,10 @@ pub fn sparkline(ui: &mut Ui<'_>, series: &[Series<'_>], capacity: usize, scale:
     });
 }
 
-pub fn core_bars(ui: &mut Ui<'_>, usage: &[f32], frequencies_mhz: &[f32]) {
+pub fn core_bars(ui: &mut Ui<'_>, usage: &[f32], frequencies_mhz: &[f32], kinds: &[Option<CoreKind>]) {
     let usage = usage.to_vec();
     let frequencies = frequencies_mhz.to_vec();
+    let kinds = kinds.to_vec();
     ui.canvas(Sizing::FILL, 170).paint(move |p| {
         let (w, h) = p.size();
         let count = usage.len().max(1);
@@ -102,6 +104,9 @@ pub fn core_bars(ui: &mut Ui<'_>, usage: &[f32], frequencies_mhz: &[f32]) {
             p.rounded(Rect::new(x, 0.0, bar_width, bar_height), 5.0, track);
             let filled = (u * bar_height).max(3.0);
             p.rounded(Rect::new(x, bar_height - filled, bar_width, filled), 5.0, load_color(u));
+            if let Some(kind) = kinds.get(i).copied().flatten() {
+                p.rounded(Rect::new(x + 2.0, 2.0, (bar_width - 4.0).max(2.0), 4.0), 2.0, core_color(kind));
+            }
             let percent = format!("{:.0}%", u * 100.0);
             let text_width = p.measure(font, &percent);
             p.text(font, (x + (bar_width - text_width) / 2.0, bar_height + 4.0), &percent, label_color);
@@ -112,6 +117,13 @@ pub fn core_bars(ui: &mut Ui<'_>, usage: &[f32], frequencies_mhz: &[f32]) {
             }
         }
     });
+}
+
+pub const fn core_color(kind: CoreKind) -> Color {
+    match kind {
+        CoreKind::Performance => theme::CPU,
+        CoreKind::Efficiency => theme::NETWORK,
+    }
 }
 
 pub fn bar(ui: &mut Ui<'_>, key: &str, fraction: f32, color: Color) {

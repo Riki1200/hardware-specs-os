@@ -304,7 +304,7 @@ health-temperature = Température
 health-hours = Sous tension
 health-written = Données écrites
 health-read = Lire l'état
-    .tooltip = Demander l'accès administrateur pour lire les données SMART des disques NVMe
+    .tooltip = Demander l'accès administrateur pour lire les données SMART des disques NVMe et SATA
 health-cycles = Cycles d'alimentation
 health-unsafe = Arrêts brutaux
 health-errors = Erreurs de support
@@ -332,6 +332,117 @@ changes-removed = { $count ->
     }
 changes-more = +{ $count } de plus
 volume-free = { $free } libres
+page-benchmark = Performances
+    .subtitle = Tests rapides du processeur, de la mémoire et du disque
+action-settings = Réglages
+    .tooltip = Langue, apparence, fréquence d'actualisation et alertes
+action-sidebar = Afficher ou masquer la barre latérale
+settings-title = Réglages
+settings-description = Enregistrés automatiquement et conservés entre les sessions.
+settings-refresh = Fréquence d'actualisation
+    .description = Les fréquences lentes consomment moins de processeur, utile sur les ordinateurs anciens. Les mises à jour ralentissent aussi quand la fenêtre est en arrière-plan.
+refresh-realtime = Temps réel (chaque seconde)
+refresh-balanced = Équilibré (toutes les 2 secondes)
+refresh-saver = Économie (toutes les 5 secondes)
+settings-alerts = Afficher les notifications d'alerte
+    .description = Températures élevées, disques défaillants ou pleins et batteries usées sont signalés une fois par session.
+settings-compact = Barre latérale compacte (icônes seules)
+settings-shortcuts = Raccourcis clavier
+settings-done = Terminé
+palette-title = Tout rechercher
+    .tooltip = Trouver une page, un périphérique ou une action (Ctrl+K)
+palette-placeholder = Saisissez une page, un périphérique ou une action…
+palette-empty = Aucun résultat.
+palette-page = Page
+palette-action = Action
+palette-move = naviguer
+palette-open = ouvrir
+palette-close = fermer
+alerts-title = Alertes
+alerts-none = Tout semble normal.
+alert-hot = { $sensor } chauffe
+    .detail = { $value } pour une limite de { $limit }
+alert-drive-failing = { $name } signale des erreurs
+alert-drive-worn = { $name } s'use
+alert-drive-life = Il reste { $life } de durée de vie. Sauvegardez vos données.
+alert-drive-unknown = Sauvegardez vos données et vérifiez le disque.
+alert-battery = { $name } a perdu de la capacité
+    .detail = Elle conserve { $health } de sa charge d'origine.
+alert-changes = Le matériel a changé depuis votre référence
+    .detail = { $added } ajoutés · { $removed } retirés
+alert-link = { $device } utilise moins de lignes PCIe que possible
+    .detail = Fonctionne en { $current }, capable de { $max }. Vérifiez son emplacement.
+alert-memory-full = La mémoire est presque pleine
+    .detail = { $percent } utilisés. Fermez quelques apps pour rester rapide.
+alert-disk-full = { $mount } est presque plein
+    .detail = { $percent } utilisés
+overview-pinned = Capteurs épinglés
+sensors-span = Historique
+sensors-span-short = 90 dernières secondes
+sensors-span-long = 30 dernières minutes
+sensors-pin = Épingler à la vue d'ensemble
+sensors-unpin = Désépingler
+sensors-pin-hint = Épinglez une mesure pour la suivre dans la vue d'ensemble
+cpu-performance = { $count ->
+        [one] { $count } thread performance
+       *[other] { $count } threads performance
+    }
+cpu-efficiency = { $count ->
+        [one] { $count } thread efficacité
+       *[other] { $count } threads efficacité
+    }
+memory-channels = Mode canal
+memory-channel-single = Simple canal
+memory-channel-dual = Double canal
+memory-channel-triple = Triple canal
+memory-channel-quad = Quadruple canal
+memory-channel-many = Multicanal
+memory-below-rated = La mémoire fonctionne à { $configured } MT/s mais est prévue pour { $rated } MT/s. Activer le profil XMP ou EXPO dans le BIOS peut l'accélérer.
+    .title = Mémoire sous sa vitesse nominale
+memory-single-channel = Tous les modules partagent un canal. Les placer sur des canaux différents (voir le manuel de la carte mère) peut presque doubler la bande passante.
+    .title = La mémoire fonctionne en simple canal
+health-check = Vérifier l'état des disques
+health-reallocated = Secteurs réalloués
+bench-title = Quelle est la vitesse de cet ordinateur ?
+bench-intro = Lance de courts tests du processeur, de la mémoire et du disque (environ 10 secondes) et garde les résultats pour comparer après une mise à niveau. Fermez les apps lourdes avant.
+bench-run = Lancer le test
+bench-again = Relancer
+bench-running = En cours…
+bench-not-run = Pas encore lancé
+bench-points = points
+bench-best = Meilleur sur cet ordinateur : { $score }
+bench-vs-previous = { $change } vs le précédent
+bench-history = Tests précédents
+bench-disk-failed = Le test du disque n'a pas pu être lancé
+bench-cpu-single = Monocœur
+    .description = Calcul entier sur un thread : la réactivité des apps courantes
+bench-cpu-multi = Multicœur
+    .description = Le même travail sur tous les threads : compilation, rendu, encodage
+bench-memory = Bande passante mémoire
+    .description = Copie un bloc de 64 Mio en boucle
+bench-disk-write = Écriture disque
+    .description = Écrit un fichier de 256 Mio sur le disque de votre dossier personnel
+bench-disk-read = Lecture disque
+    .description = Relit le même fichier sans passer par le cache
+toast-bench-done = Test terminé
+toast-bench-failed = Impossible d'enregistrer les résultats
+compare-title = Comparer avec un autre ordinateur
+compare-empty = Exportez le matériel (Ctrl+E) sur un autre ordinateur, copiez le fichier JSON ici et ouvrez-le pour voir les différences.
+compare-open = Ouvrir un export…
+    .tooltip = Choisissez un fichier JSON exporté par cette app ou par lshw -json
+compare-close = Effacer
+compare-this = Cet ordinateur ({ $name })
+compare-machine = Ordinateur
+compare-same = Les deux ordinateurs ont les mêmes périphériques.
+compare-only-here = { $count ->
+        [one] { $count } seulement ici
+       *[other] { $count } seulement ici
+    }
+compare-only-there = { $count ->
+        [one] { $count } seulement là-bas
+       *[other] { $count } seulement là-bas
+    }
+toast-compare-failed = Ce fichier n'est pas un export matériel
 
 class-system = Système
 class-bus = Bus

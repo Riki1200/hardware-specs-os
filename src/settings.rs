@@ -1,6 +1,7 @@
 use std::fs;
 use std::io;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use cpui::Appearance;
 
@@ -30,22 +31,73 @@ impl DeviceView {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Refresh {
+    #[default]
+    Realtime,
+    Balanced,
+    Saver,
+}
+
+impl Refresh {
+    pub const ALL: [Refresh; 3] = [Refresh::Realtime, Refresh::Balanced, Refresh::Saver];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Refresh::Realtime => "realtime",
+            Refresh::Balanced => "balanced",
+            Refresh::Saver => "saver",
+        }
+    }
+
+    pub const fn interval(self) -> Duration {
+        match self {
+            Refresh::Realtime => Duration::from_secs(1),
+            Refresh::Balanced => Duration::from_secs(2),
+            Refresh::Saver => Duration::from_secs(5),
+        }
+    }
+
+    fn parse(value: &str) -> Option<Refresh> {
+        Refresh::ALL.into_iter().find(|r| r.name() == value)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
     pub language: String,
     pub appearance: Appearance,
     pub device_view: DeviceView,
+    pub refresh: Refresh,
+    pub alerts: bool,
+    pub compact_sidebar: bool,
+    pub pinned: Vec<String>,
 }
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { language: DEFAULT_LANGUAGE.to_string(), appearance: Appearance::Dark, device_view: DeviceView::Tree }
+        Settings {
+            language: DEFAULT_LANGUAGE.to_string(),
+            appearance: Appearance::Dark,
+            device_view: DeviceView::Tree,
+            refresh: Refresh::Realtime,
+            alerts: true,
+            compact_sidebar: false,
+            pinned: Vec::new(),
+        }
     }
 }
 
 impl Settings {
     pub fn load() -> Settings {
         path().and_then(|p| fs::read_to_string(p).ok()).map(|text| Settings::parse(&text)).unwrap_or_default()
+    }
+
+    pub fn toggle_pin(&mut self, key: &str) {
+        match self.pinned.iter().position(|p| p == key) {
+            Some(i) => drop(self.pinned.remove(i)),
+            None => self.pinned.push(key.to_string()),
+        }
     }
 
     pub fn save(&self) -> io::Result<()> {
@@ -64,6 +116,10 @@ impl Settings {
                 "language" if LANGUAGES.iter().any(|(tag, _)| *tag == value) => settings.language = value.to_string(),
                 "appearance" => settings.appearance = parse_appearance(value).unwrap_or(settings.appearance),
                 "device_view" => settings.device_view = DeviceView::parse(value).unwrap_or(settings.device_view),
+                "refresh" => settings.refresh = Refresh::parse(value).unwrap_or(settings.refresh),
+                "alerts" => settings.alerts = value != "off",
+                "compact_sidebar" => settings.compact_sidebar = value == "on",
+                "pinned" => settings.pinned = value.split(',').map(str::trim).filter(|v| !v.is_empty()).map(String::from).collect(),
                 _ => {}
             }
         }
@@ -71,11 +127,16 @@ impl Settings {
     }
 
     fn serialize(&self) -> String {
+        let switch = |on: bool| if on { "on" } else { "off" };
         format!(
-            "language = {}\nappearance = {}\ndevice_view = {}\n",
+            "language = {}\nappearance = {}\ndevice_view = {}\nrefresh = {}\nalerts = {}\ncompact_sidebar = {}\npinned = {}\n",
             self.language,
             appearance_name(self.appearance),
-            self.device_view.name()
+            self.device_view.name(),
+            self.refresh.name(),
+            switch(self.alerts),
+            switch(self.compact_sidebar),
+            self.pinned.join(",")
         )
     }
 }
@@ -116,14 +177,35 @@ mod tests {
     #[test]
     fn round_trips() {
         for device_view in [DeviceView::Tree, DeviceView::Graph, DeviceView::Categories] {
-            let settings = Settings { language: "es-ES".into(), appearance: Appearance::Light, device_view };
-            assert_eq!(Settings::parse(&settings.serialize()), settings);
+            for refresh in Refresh::ALL {
+                let settings = Settings {
+                    language: "es-ES".into(),
+                    appearance: Appearance::Light,
+                    device_view,
+                    refresh,
+                    alerts: false,
+                    compact_sidebar: true,
+                    pinned: vec!["hwmon4/temp1".into(), "hwmon2/fan1".into()],
+                };
+                assert_eq!(Settings::parse(&settings.serialize()), settings);
+            }
         }
+        assert_eq!(Settings::parse(&Settings::default().serialize()), Settings::default());
     }
 
     #[test]
     fn ignores_unknown_values() {
-        let settings = Settings::parse("language = xx-XX\nappearance = neon\ndevice_view = map\nother = 1\n");
+        let settings = Settings::parse("language = xx-XX\nappearance = neon\ndevice_view = map\nrefresh = warp\nother = 1\n");
         assert_eq!(settings, Settings::default());
+    }
+
+    #[test]
+    fn toggles_pins_and_orders_refresh_rates() {
+        let mut settings = Settings::default();
+        settings.toggle_pin("a");
+        settings.toggle_pin("b");
+        settings.toggle_pin("a");
+        assert_eq!(settings.pinned, vec!["b".to_string()]);
+        assert!(Refresh::ALL.windows(2).all(|w| w[0].interval() < w[1].interval()));
     }
 }

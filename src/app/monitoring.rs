@@ -10,7 +10,7 @@ use super::theme;
 use super::widgets::{Series, bar, dot, icon_chip, ring, sparkline};
 use crate::format;
 use crate::i18n;
-use crate::live::{DiskIo, HISTORY};
+use crate::live::{DiskIo, HISTORY, LONG_HISTORY};
 use crate::monitor::{Battery, Chip, ChipKind, Kind, Process, Reading};
 use crate::scan::Scan;
 
@@ -27,6 +27,15 @@ pub fn reading_value(reading: &Reading) -> String {
         Kind::Power => format!("{:.1} W", reading.value),
         Kind::Current => format!("{:.2} A", reading.value),
     }
+}
+
+pub fn pin_key(chip: &Chip, reading: &Reading) -> String {
+    let channel = reading.key.rsplit_once('/').map_or(reading.key.as_str(), |(_, c)| c);
+    format!("{}@{}/{channel}", chip.name, chip.device.as_deref().unwrap_or_default())
+}
+
+pub fn find_pinned<'c>(chips: &'c [Chip], key: &str) -> Option<(&'c Chip, &'c Reading)> {
+    chips.iter().find_map(|chip| chip.readings.iter().find(|r| pin_key(chip, r) == key).map(|r| (chip, r)))
 }
 
 pub fn chip_style(kind: ChipKind) -> (&'static str, IconName, Color) {
@@ -97,7 +106,16 @@ pub fn top_slices(apps: &[AppUsage], value: impl Fn(&AppUsage) -> f64, rest: f64
 }
 
 impl HwApp {
-    pub(super) fn sensors(&self, ui: &mut Ui<'_>, _scan: &Scan) {
+    pub(super) fn sensors(&mut self, ui: &mut Ui<'_>, _scan: &Scan) {
+        let mut toggled = None;
+        self.sensors_view(ui, &mut toggled);
+        if let Some(key) = toggled {
+            self.settings.toggle_pin(&key);
+            self.save_settings(ui);
+        }
+    }
+
+    fn sensors_view(&mut self, ui: &mut Ui<'_>, toggled: &mut Option<String>) {
         let query = self.query.trim().to_lowercase();
         let matches = |chip: &Chip, reading: &Reading| {
             query.is_empty() || reading.label.to_lowercase().contains(&query) || chip.name.to_lowercase().contains(&query)
@@ -151,6 +169,16 @@ impl HwApp {
             }
         });
 
+        let spans = [(false, i18n::text("sensors-span-short")), (true, i18n::text("sensors-span-long"))];
+        ui.row().w_fill().gap(12).items_center().children(|ui| {
+            ui.text(t!("sensors-span")).text_sm().muted();
+            ui.tabs(&mut self.long_span, &spans);
+            ui.spacer();
+            let muted = ui.theme().muted_foreground;
+            ui.icon(IconName::Pin).size(14).text_color(muted);
+            ui.text(t!("sensors-pin-hint")).text_sm().muted();
+        });
+
         if !batteries.is_empty() {
             group_header(ui, IconName::Battery, theme::POWER, t!("sensors-batteries"), batteries.len());
             ui.grid(460).w_fill().gap(16).children(|ui| {
@@ -166,13 +194,24 @@ impl HwApp {
             group_header(ui, icon, color, i18n::text(key), members.len());
             ui.grid(460).w_fill().gap(16).children(|ui| {
                 for (chip, readings) in members {
-                    ui.key(("chip", chip.id.as_str()), |ui| self.chip_card(ui, chip, &readings, color, icon));
+                    if let Some(key) = ui.key(("chip", chip.id.as_str()), |ui| self.chip_card(ui, chip, &readings, color, icon)) {
+                        *toggled = Some(key);
+                    }
                 }
             });
         }
     }
 
-    fn chip_card(&self, ui: &mut Ui<'_>, chip: &Chip, readings: &[&Reading], color: Color, icon: IconName) {
+    fn history_of(&self, key: &str) -> (Vec<f32>, usize) {
+        if self.long_span {
+            (self.live.long_history.get(key).cloned().unwrap_or_default(), LONG_HISTORY)
+        } else {
+            (self.live.sensor_history.get(key).cloned().unwrap_or_default(), HISTORY)
+        }
+    }
+
+    fn chip_card(&self, ui: &mut Ui<'_>, chip: &Chip, readings: &[&Reading], color: Color, icon: IconName) -> Option<String> {
+        let mut toggled = None;
         ui.card().children(|ui| {
             ui.row().w_fill().gap(12).items_center().children(|ui| {
                 icon_chip(ui, icon, color, 16.0);
@@ -185,13 +224,12 @@ impl HwApp {
             });
             let temperatures: Vec<(usize, &&Reading)> = readings.iter().enumerate().filter(|(_, r)| r.kind == Kind::Temperature).collect();
             if !temperatures.is_empty() {
-                let histories: Vec<(Vec<f32>, Color)> = temperatures
-                    .iter()
-                    .map(|(i, r)| (self.live.sensor_history.get(&r.key).cloned().unwrap_or_default(), PALETTE[i % PALETTE.len()]))
-                    .collect();
+                let histories: Vec<(Vec<f32>, Color)> =
+                    temperatures.iter().map(|(i, r)| (self.history_of(&r.key).0, PALETTE[i % PALETTE.len()])).collect();
                 let series: Vec<Series<'_>> = histories.iter().map(|(values, color)| Series { values, color: *color }).collect();
                 let peak = temperatures.iter().map(|(_, r)| r.limit.unwrap_or(100.0)).fold(0.0, f64::max).max(60.0);
-                sparkline(ui, &series, HISTORY, Some(peak as f32), 70.0);
+                let span = if self.long_span { LONG_HISTORY } else { HISTORY };
+                sparkline(ui, &series, span, Some(peak as f32), 70.0);
             }
             ui.column().w_fill().gap(10).children(|ui| {
                 for (i, reading) in readings.iter().enumerate() {
@@ -202,6 +240,14 @@ impl HwApp {
                             ui.text(&reading.label).text_sm().font_medium().truncate().w_fill();
                             ui.text(i18n::text(kind_key(reading.kind))).text_sm().muted();
                             ui.text(reading_value(reading)).text_sm().mono().font_semibold().text_color(reading_color(reading, color));
+                            let key = pin_key(chip, reading);
+                            let pinned = self.settings.pinned.contains(&key);
+                            let tip = if pinned { "sensors-unpin" } else { "sensors-pin" };
+                            let button = ui.button(t!(tip)).icon(IconName::Pin).icon_only().small();
+                            let button = if pinned { button.primary() } else { button.ghost() };
+                            if button.tooltip(t!(tip)).clicked() {
+                                toggled = Some(key);
+                            }
                         });
                         if let Some(share) = fraction(reading) {
                             bar(ui, &reading.key, share, reading_color(reading, color));
@@ -214,6 +260,51 @@ impl HwApp {
                 }
             });
         });
+        toggled
+    }
+
+    pub(super) fn pinned(&mut self, ui: &mut Ui<'_>) {
+        if self.settings.pinned.is_empty() {
+            return;
+        }
+        section_title(ui, t!("overview-pinned"));
+        let mut unpin = None;
+        ui.grid(260).w_fill().gap(16).children(|ui| {
+            for key in &self.settings.pinned {
+                let Some((chip, reading)) = find_pinned(&self.live.chips, key) else {
+                    continue;
+                };
+                let (_, _, color) = chip_style(chip.kind);
+                let accent = reading_color(reading, color);
+                ui.key(("pinned", key.as_str()), |ui| {
+                    ui.card().children(|ui| {
+                        ui.row().w_fill().gap(8).items_center().children(|ui| {
+                            dot(ui, accent);
+                            ui.column().w_fill().gap(0).children(|ui| {
+                                ui.text(&reading.label).font_medium().truncate().w_fill();
+                                ui.text(&chip.name).text_sm().muted().truncate().w_fill();
+                            });
+                            let button = ui.button(t!("sensors-unpin")).icon(IconName::Close).icon_only().small().ghost();
+                            if button.tooltip(t!("sensors-unpin")).clicked() {
+                                unpin = Some(key.clone());
+                            }
+                        });
+                        ui.text(reading_value(reading)).text_size(24).font_bold().text_color(accent);
+                        let long = self.live.long_history.get(&reading.key).filter(|h| h.len() > 2);
+                        let (values, span) = match long {
+                            Some(values) => (values.clone(), LONG_HISTORY),
+                            None => (self.live.sensor_history.get(&reading.key).cloned().unwrap_or_default(), HISTORY),
+                        };
+                        let peak = reading.limit.map(|l| l as f32);
+                        sparkline(ui, &[Series { values: &values, color: accent }], span, peak, 50.0);
+                    });
+                });
+            }
+        });
+        if let Some(key) = unpin {
+            self.settings.toggle_pin(&key);
+            self.save_settings(ui);
+        }
     }
 
     pub(super) fn activity(&self, ui: &mut Ui<'_>, _scan: &Scan) {
@@ -471,5 +562,23 @@ mod tests {
         assert_eq!(fraction(&reading(Kind::Fan, 1200.0, None)), None);
         assert_eq!(fraction(&reading(Kind::Power, 300.0, Some(200.0))), Some(1.0));
         assert_eq!(fraction(&reading(Kind::Voltage, 1.0, Some(2.0))), None);
+    }
+
+    #[test]
+    fn pins_readings_by_chip_device_and_channel() {
+        let reading = Reading { key: "hwmon4/temp1".into(), label: "Tctl".into(), kind: Kind::Temperature, value: 50.0, limit: None };
+        let chip = Chip {
+            id: "hwmon4".into(),
+            name: "k10temp".into(),
+            kind: ChipKind::Processor,
+            device: Some("0000:00:18.3".into()),
+            readings: vec![reading.clone()],
+        };
+        let key = pin_key(&chip, &reading);
+        assert_eq!(key, "k10temp@0000:00:18.3/temp1");
+        let renumbered = Chip { id: "hwmon7".into(), readings: vec![Reading { key: "hwmon7/temp1".into(), ..reading }], ..chip };
+        let chips = [renumbered];
+        assert_eq!(find_pinned(&chips, &key).map(|(_, r)| r.label.as_str()), Some("Tctl"));
+        assert!(find_pinned(&chips, "k10temp@/temp9").is_none());
     }
 }

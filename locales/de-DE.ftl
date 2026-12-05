@@ -304,7 +304,7 @@ health-temperature = Temperatur
 health-hours = Betriebszeit
 health-written = Geschrieben
 health-read = Zustand lesen
-    .tooltip = Administratorzugriff anfordern, um die SMART-Daten der NVMe-Laufwerke zu lesen
+    .tooltip = Administratorzugriff anfordern, um die SMART-Daten der NVMe- und SATA-Laufwerke zu lesen
 health-cycles = Einschaltvorgänge
 health-unsafe = Unsichere Abschaltungen
 health-errors = Medienfehler
@@ -332,6 +332,117 @@ changes-removed = { $count ->
     }
 changes-more = +{ $count } weitere
 volume-free = { $free } frei
+page-benchmark = Leistungstest
+    .subtitle = Schnelltests für Prozessor, Speicher und Laufwerk
+action-settings = Einstellungen
+    .tooltip = Sprache, Erscheinungsbild, Aktualisierungsrate und Warnungen
+action-sidebar = Seitenleiste umschalten
+settings-title = Einstellungen
+settings-description = Werden automatisch gespeichert und bleiben erhalten.
+settings-refresh = Aktualisierungsrate
+    .description = Langsamere Raten brauchen weniger Prozessorzeit, nützlich auf älteren Computern. Im Hintergrund wird ebenfalls seltener aktualisiert.
+refresh-realtime = Echtzeit (jede Sekunde)
+refresh-balanced = Ausgewogen (alle 2 Sekunden)
+refresh-saver = Sparsam (alle 5 Sekunden)
+settings-alerts = Warnungen als Benachrichtigung zeigen
+    .description = Hohe Temperaturen, defekte oder volle Laufwerke und verschlissene Akkus werden einmal pro Sitzung gemeldet.
+settings-compact = Kompakte Seitenleiste (nur Symbole)
+settings-shortcuts = Tastenkürzel
+settings-done = Fertig
+palette-title = Alles durchsuchen
+    .tooltip = Seite, Gerät oder Aktion finden (Strg+K)
+palette-placeholder = Seite, Gerät oder Aktion eingeben…
+palette-empty = Keine Treffer.
+palette-page = Seite
+palette-action = Aktion
+palette-move = bewegen
+palette-open = öffnen
+palette-close = schließen
+alerts-title = Warnungen
+alerts-none = Alles sieht gut aus.
+alert-hot = { $sensor } ist sehr heiß
+    .detail = { $value } bei einer Grenze von { $limit }
+alert-drive-failing = { $name } meldet Fehler
+alert-drive-worn = { $name } nutzt sich ab
+alert-drive-life = Noch { $life } Lebensdauer. Sichern Sie Ihre Daten.
+alert-drive-unknown = Sichern Sie Ihre Daten und prüfen Sie das Laufwerk.
+alert-battery = { $name } hat Kapazität verloren
+    .detail = Er speichert noch { $health } der ursprünglichen Ladung.
+alert-changes = Hardware hat sich seit der Referenz geändert
+    .detail = { $added } hinzugefügt · { $removed } entfernt
+alert-link = { $device } nutzt weniger PCIe-Lanes als möglich
+    .detail = Läuft mit { $current }, möglich wären { $max }. Prüfen Sie den Steckplatz.
+alert-memory-full = Arbeitsspeicher fast voll
+    .detail = { $percent } belegt. Schließen Sie einige Apps.
+alert-disk-full = { $mount } ist fast voll
+    .detail = { $percent } belegt
+overview-pinned = Angeheftete Sensoren
+sensors-span = Verlauf
+sensors-span-short = Letzte 90 Sekunden
+sensors-span-long = Letzte 30 Minuten
+sensors-pin = In der Übersicht anheften
+sensors-unpin = Lösen
+sensors-pin-hint = Heften Sie einen Messwert an, um ihn in der Übersicht zu sehen
+cpu-performance = { $count ->
+        [one] { $count } Performance-Thread
+       *[other] { $count } Performance-Threads
+    }
+cpu-efficiency = { $count ->
+        [one] { $count } Effizienz-Thread
+       *[other] { $count } Effizienz-Threads
+    }
+memory-channels = Kanalmodus
+memory-channel-single = Single-Channel
+memory-channel-dual = Dual-Channel
+memory-channel-triple = Triple-Channel
+memory-channel-quad = Quad-Channel
+memory-channel-many = Mehrkanal
+memory-below-rated = Der Speicher läuft mit { $configured } MT/s, ist aber für { $rated } MT/s ausgelegt. Das XMP- oder EXPO-Profil im BIOS kann ihn beschleunigen.
+    .title = Speicher unter Nenntakt
+memory-single-channel = Alle Module teilen sich einen Kanal. In Steckplätze verschiedener Kanäle umgesteckt (siehe Mainboard-Handbuch) kann sich die Bandbreite fast verdoppeln.
+    .title = Speicher läuft im Single-Channel
+health-check = Laufwerkszustand prüfen
+health-reallocated = Neu zugewiesene Sektoren
+bench-title = Wie schnell ist dieser Computer?
+bench-intro = Führt kurze Tests für Prozessor, Speicher und Laufwerk aus (etwa 10 Sekunden) und speichert die Ergebnisse zum Vergleich nach Aufrüstungen. Schließen Sie vorher große Apps.
+bench-run = Test starten
+bench-again = Erneut ausführen
+bench-running = Läuft…
+bench-not-run = Noch nicht ausgeführt
+bench-points = Punkte
+bench-best = Bestwert auf diesem Computer: { $score }
+bench-vs-previous = { $change } ggü. letztem Lauf
+bench-history = Frühere Läufe
+bench-disk-failed = Der Laufwerkstest konnte nicht ausgeführt werden
+bench-cpu-single = Ein Kern
+    .description = Ganzzahlrechnung auf einem Thread: wie flott Alltags-Apps wirken
+bench-cpu-multi = Alle Kerne
+    .description = Dieselbe Arbeit auf allen Threads: Kompilieren, Rendern, Kodieren
+bench-memory = Speicherbandbreite
+    .description = Kopiert wiederholt einen 64-MiB-Block
+bench-disk-write = Schreiben
+    .description = Schreibt eine 256-MiB-Datei auf das Laufwerk Ihres Benutzerordners
+bench-disk-read = Lesen
+    .description = Liest dieselbe Datei ohne Cache zurück
+toast-bench-done = Test abgeschlossen
+toast-bench-failed = Ergebnisse konnten nicht gespeichert werden
+compare-title = Mit anderem Computer vergleichen
+compare-empty = Exportieren Sie die Hardware (Strg+E) auf einem anderen Computer, kopieren Sie die JSON-Datei hierher und öffnen Sie sie.
+compare-open = Export öffnen…
+    .tooltip = Wählen Sie eine von dieser App oder lshw -json exportierte JSON-Datei
+compare-close = Entfernen
+compare-this = Dieser Computer ({ $name })
+compare-machine = Computer
+compare-same = Beide Computer haben dieselben Geräte.
+compare-only-here = { $count ->
+        [one] { $count } nur hier
+       *[other] { $count } nur hier
+    }
+compare-only-there = { $count ->
+        [one] { $count } nur dort
+       *[other] { $count } nur dort
+    }
+toast-compare-failed = Diese Datei ist kein Hardware-Export
 
 class-system = System
 class-bus = Bus

@@ -1,36 +1,45 @@
+mod alerts;
 mod baseline;
+mod bench_page;
 mod cards;
 mod categories;
 mod charts;
 mod export;
 mod graph;
+mod insights;
 mod monitoring;
 mod overview;
 mod page;
 mod pages;
+mod palette;
 mod report;
 mod sections;
 mod sidebar;
 mod theme;
 mod widgets;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::process::ExitCode;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
 use cpui::{App, IconName, Options, Shortcut, Style, Ui, t};
 
+use crate::bench;
 use crate::i18n;
 use crate::live::Live;
+use crate::model::Node;
 use crate::scan::nvme::Health;
 use crate::scan::{self, Scan, SmbiosError};
 use crate::settings::Settings;
+use alerts::{Alert, Level};
 use page::Page;
+use palette::{Action, Target};
+use sidebar::SETTINGS_DIALOG;
 use widgets::icon_chip;
 
 const USB_DEPTH: usize = 8;
-const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
+const BACKGROUND_INTERVAL: Duration = Duration::from_secs(5);
 const ICON: &[u8] = include_bytes!("../../assets/icons/png/256.png");
 
 type ScanResult = Result<(Scan, Option<Vec<u8>>), SmbiosError>;
@@ -72,7 +81,21 @@ struct HwApp {
     health_pending: Option<Receiver<HealthResult>>,
     health_checked: bool,
     baseline: Option<baseline::Baseline>,
+    alerts: Vec<Alert>,
+    alerts_stale: bool,
+    notified: HashSet<String>,
+    long_span: bool,
+    palette_query: String,
+    palette_index: usize,
+    open_palette: bool,
+    bench: bench_page::BenchState,
+    comparison: Option<Comparison>,
     settings: Settings,
+}
+
+pub struct Comparison {
+    pub name: String,
+    pub root: Node,
 }
 
 type HealthResult = Result<Vec<(String, Health)>, SmbiosError>;
@@ -98,6 +121,15 @@ impl HwApp {
             health_pending: None,
             health_checked: false,
             baseline: baseline::load(),
+            alerts: Vec::new(),
+            alerts_stale: true,
+            notified: HashSet::new(),
+            long_span: false,
+            palette_query: String::new(),
+            palette_index: 0,
+            open_palette: false,
+            bench: bench_page::BenchState { history: bench::load(), ..bench_page::BenchState::default() },
+            comparison: None,
             settings,
         }
     }
@@ -137,6 +169,7 @@ impl HwApp {
                 }
                 self.scan = Some(scan);
                 self.live.refresh_disks();
+                self.alerts_stale = true;
             }
             Err(error) => {
                 ui.toast(t!("toast-smbios-failed")).description(error_text(&error)).danger();
@@ -168,6 +201,7 @@ impl HwApp {
             Ok(logs) => {
                 ui.toast(t!("toast-health-done")).description(t!("toast-health-detail", count = logs.len())).success();
                 self.health = logs.into_iter().collect();
+                self.alerts_stale = true;
             }
             Err(SmbiosError::Cancelled) => {}
             Err(error) => drop(ui.toast(t!("toast-health-failed")).description(error.to_string()).danger()),
@@ -180,6 +214,7 @@ impl HwApp {
             Ok(()) => {
                 ui.toast(t!("toast-baseline-saved")).success();
                 self.baseline = Some(saved);
+                self.alerts_stale = true;
             }
             Err(error) => drop(ui.toast(t!("toast-baseline-failed")).description(error.to_string()).danger()),
         }
@@ -197,15 +232,120 @@ impl HwApp {
 
     fn sample(&mut self, ui: &mut Ui<'_>) {
         self.live.track_processes = self.page == Page::Activity;
+        let mut interval = self.settings.refresh.interval();
+        if !ui.window_focused() {
+            interval = interval.max(BACKGROUND_INTERVAL);
+        }
         let now = ui.elapsed();
-        if now.saturating_sub(self.last_sample) >= SAMPLE_INTERVAL {
+        if now.saturating_sub(self.last_sample) >= interval {
             self.last_sample = now;
             self.live.sample();
+            self.alerts_stale = true;
         }
-        ui.request_repaint_after(SAMPLE_INTERVAL);
+        if self.alerts_stale {
+            self.alerts_stale = false;
+            self.refresh_alerts(ui);
+        }
+        ui.request_repaint_after(interval);
+    }
+
+    fn refresh_alerts(&mut self, ui: &mut Ui<'_>) {
+        let inputs = alerts::Inputs {
+            live: &self.live,
+            root: self.scan.as_ref().map(|s| &s.root),
+            health: &self.health,
+            baseline: self.baseline.as_ref(),
+        };
+        let found = alerts::collect(&inputs);
+        if self.settings.alerts {
+            for alert in found.iter().filter(|a| a.notifies()) {
+                if self.notified.insert(alert.key.clone()) {
+                    let toast = ui.toast(alert.title()).description(alert.detail());
+                    if alert.level == Level::Danger {
+                        drop(toast.danger());
+                    } else {
+                        drop(toast.warning());
+                    }
+                }
+            }
+        }
+        self.alerts = found;
+    }
+
+    fn open_alert(&mut self, index: usize, scan: Option<&Scan>) {
+        let Some(alert) = self.alerts.get(index) else {
+            return;
+        };
+        self.page = alert.page();
+        self.query.clear();
+        if let Some(idx) = scan.and_then(|s| alerts::slow_link_node(&s.root, alert)) {
+            self.selected = Some(idx);
+        }
+    }
+
+    fn open_target(&mut self, ui: &mut Ui<'_>, scan: Option<&Scan>, target: Target) {
+        match target {
+            Target::Page(page) => {
+                self.page = page;
+                self.query.clear();
+            }
+            Target::Device(page, idx) => {
+                self.page = page;
+                self.query.clear();
+                if page == Page::Devices {
+                    self.selected = Some(idx);
+                } else if let Some(node) = scan.and_then(|s| s.root.find(idx)) {
+                    self.query = node.title().to_string();
+                }
+            }
+            Target::Action(action) => self.run_action(ui, scan, action),
+        }
+    }
+
+    fn run_action(&mut self, ui: &mut Ui<'_>, scan: Option<&Scan>, action: Action) {
+        match action {
+            Action::Rescan => self.start_scan(ui, false),
+            Action::ReadSmbios => self.start_scan(ui, true),
+            Action::CheckHealth => {
+                self.page = Page::Storage;
+                self.start_health(ui);
+            }
+            Action::ExportJson => {
+                if let Some(scan) = scan {
+                    self.export_json(ui, scan);
+                }
+            }
+            Action::Report => {
+                if let Some(scan) = scan {
+                    self.export_report(ui, scan);
+                }
+            }
+            Action::CopySummary => {
+                if let Some(scan) = scan {
+                    ui.copy_text(export::summary(&scan.root, &self.live));
+                    ui.toast(t!("toast-copied"));
+                }
+            }
+            Action::ToggleSidebar => self.toggle_sidebar(ui),
+            Action::Settings => ui.open_dialog(SETTINGS_DIALOG),
+            Action::Benchmark => {
+                self.page = Page::Benchmark;
+                self.start_benchmark(ui);
+            }
+            Action::Compare => {
+                self.page = Page::System;
+                sections::open_compare_dialog(ui);
+            }
+        }
     }
 
     fn shortcuts(&mut self, ui: &mut Ui<'_>, scan: Option<&Scan>) {
+        if ui.shortcut_pressed(Shortcut::command('k')) {
+            self.open_palette = true;
+        }
+        if ui.shortcut_pressed(Shortcut::command('b')) {
+            self.toggle_sidebar(ui);
+        }
         if ui.shortcut_pressed(Shortcut::command('r')) {
             self.start_scan(ui, false);
         }
@@ -238,6 +378,11 @@ impl HwApp {
             if self.busy() {
                 ui.spinner();
             }
+            let search = ui.button(t!("palette-title")).icon(IconName::Search).outline().icon_only();
+            if search.tooltip(t!("palette-title.tooltip")).clicked() {
+                self.open_palette = true;
+            }
+            self.alerts_button(ui, scan);
             let refresh = ui.button(t!("action-rescan")).icon(IconName::Refresh).outline().disabled(self.busy());
             if refresh.tooltip(t!("action-rescan.tooltip")).clicked() {
                 self.start_scan(ui, false);
@@ -255,6 +400,66 @@ impl HwApp {
         if page.searchable() && scan.is_some() {
             ui.text_input(&mut self.query).placeholder(t!("search-placeholder")).icon(IconName::Search);
         }
+    }
+
+    fn alerts_button(&mut self, ui: &mut Ui<'_>, scan: Option<&Scan>) {
+        let count = self.alerts.len();
+        let label = if count == 0 { i18n::text("alerts-title") } else { count.to_string() };
+        let button = ui.button(label).icon(IconName::Bell).outline();
+        let button = if count == 0 { button.icon_only() } else { button };
+        let trigger = button.tooltip(t!("alerts-title")).response();
+        let mut opened = None;
+        ui.popover(&trigger).children(|ui| {
+            ui.column().w(420).gap(8).children(|ui| {
+                ui.text(t!("alerts-title")).font_semibold();
+                opened = self.alert_list(ui, 8);
+            });
+        });
+        if let Some(index) = opened {
+            self.open_alert(index, scan);
+        }
+    }
+
+    fn alert_list(&self, ui: &mut Ui<'_>, limit: usize) -> Option<usize> {
+        if self.alerts.is_empty() {
+            ui.row().gap(8).items_center().children(|ui| {
+                ui.icon(IconName::ShieldCheck).size(16).text_color(theme::COOL);
+                ui.text(t!("alerts-none")).text_sm();
+            });
+            return None;
+        }
+        let mut clicked = None;
+        let t = ui.theme();
+        for (i, alert) in self.alerts.iter().enumerate().take(limit) {
+            let color = alert.level.color();
+            let (_, response) = ui
+                .row()
+                .w_fill()
+                .gap(10)
+                .p(10)
+                .items_center()
+                .rounded(8)
+                .bg(color.alpha(0.08))
+                .hover(|s| s.bg(color.alpha(0.16)))
+                .children_with_response(|ui| {
+                    ui.icon(alert.icon()).size(16).text_color(color);
+                    ui.column().w_fill().gap(1).children(|ui| {
+                        ui.text(alert.title()).text_sm().font_semibold().line_clamp(2).w_fill();
+                        ui.text(alert.detail()).text_sm().muted().line_clamp(2).w_fill();
+                    });
+                    ui.icon(IconName::ChevronRight).size(14).text_color(t.muted_foreground);
+                });
+            if response.hovered() {
+                ui.set_cursor(cpui::CursorIcon::Pointer);
+            }
+            if response.clicked() {
+                clicked = Some(i);
+            }
+        }
+        if self.alerts.len() > limit {
+            ui.text(t!("changes-more", count = self.alerts.len() - limit)).text_sm().muted();
+        }
+        clicked
     }
 
     fn more_menu(&mut self, ui: &mut Ui<'_>, scan: &Scan) {
@@ -305,6 +510,7 @@ impl HwApp {
             Page::Peripherals => self.peripherals(ui, scan),
             Page::Sensors => self.sensors(ui, scan),
             Page::Activity => self.activity(ui, scan),
+            Page::Benchmark => self.benchmark(ui, scan),
             Page::System => self.system(ui, scan),
         }
     }
@@ -318,9 +524,18 @@ impl App for HwApp {
         }
         self.poll(ui);
         self.poll_health(ui);
+        self.poll_benchmark(ui);
         self.sample(ui);
         let scan = self.scan.take();
         self.shortcuts(ui, scan.as_ref());
+        if std::mem::take(&mut self.open_palette) {
+            self.palette_query.clear();
+            self.palette_index = 0;
+            ui.open_dialog(palette::DIALOG);
+        }
+        if let Some(target) = self.palette(ui, scan.as_ref()) {
+            self.open_target(ui, scan.as_ref(), target);
+        }
         let border = ui.theme().border;
         ui.row().fill().children(|ui| {
             self.sidebar(ui, scan.as_ref());
@@ -471,7 +686,7 @@ mod tests {
         log[3] = 100;
         log[4] = 10;
         let health = Health::parse(&log).expect("valid log");
-        let mut disk = crate::model::Node::new(crate::model::Class::Disk, "disk");
+        let mut disk = Node::new(crate::model::Class::Disk, "disk");
         disk.description = Some("NVMe disk".into());
         disk.logicalname = vec!["/dev/nvme7n1".into()];
         disk.size = Some(1e12);
@@ -527,6 +742,49 @@ mod tests {
         let labels = screen.render(&mut sensors);
         assert!(labels.iter().any(|l| l == "Tctl"));
         assert!(labels.iter().any(|l| l == &i18n::text("sensors-batteries")));
+    }
+
+    #[test]
+    fn renders_palette_alerts_comparison_and_compact_sidebar() {
+        let _guard = language_lock();
+        i18n::install(i18n::DEFAULT_LANGUAGE);
+        let scan = scan::scan(None);
+        let mut screen = Screen::new(cpui::Appearance::Dark);
+
+        let mut overview = app("en-US", Some(&scan));
+        overview.live.memory_total = 16e9;
+        overview.live.memory_used = 15.8e9;
+        overview.alerts_stale = true;
+        overview.settings.alerts = false;
+        let labels = screen.render(&mut overview);
+        assert!(labels.iter().any(|l| l == &i18n::text("alert-memory-full")), "memory alert missing");
+
+        let mut compact = app("en-US", Some(&scan));
+        compact.settings.compact_sidebar = true;
+        compact.page = Page::Benchmark;
+        let labels = screen.render(&mut compact);
+        assert!(labels.iter().any(|l| l == &i18n::text("bench-title")));
+        assert!(!labels.iter().any(|l| l == &i18n::text("nav-components")));
+
+        let mut search = app("en-US", Some(&scan));
+        search.open_palette = true;
+        screen.render(&mut search);
+        search.palette_query = "mem".into();
+        let labels = screen.render(&mut search);
+        assert!(labels.iter().any(|l| l == &i18n::text("palette-title")), "palette missing");
+        assert!(labels.iter().any(|l| l == &i18n::text("page-memory")));
+
+        let mut screen = Screen::new(cpui::Appearance::Dark);
+        let mut system = app("en-US", Some(&scan));
+        system.page = Page::System;
+        assert!(screen.render(&mut system).iter().any(|l| l == &i18n::text("compare-empty")));
+        let mut other = scan.root.clone();
+        other.children.push(Node::new(crate::model::Class::Display, "display"));
+        other.number(0);
+        system.comparison = Some(Comparison { name: "laptop".into(), root: other });
+        let labels = screen.render(&mut system);
+        assert!(labels.iter().any(|l| l == "laptop"));
+        assert!(labels.iter().any(|l| l == &t!("compare-only-there", count = 1).to_string()));
     }
 
     #[test]

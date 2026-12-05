@@ -44,6 +44,30 @@ impl Class {
             Class::Generic => "generic",
         }
     }
+
+    pub const ALL: [Class; 17] = [
+        Class::System,
+        Class::Bus,
+        Class::Memory,
+        Class::Processor,
+        Class::Bridge,
+        Class::Display,
+        Class::Monitor,
+        Class::Multimedia,
+        Class::Storage,
+        Class::Disk,
+        Class::Volume,
+        Class::Network,
+        Class::Input,
+        Class::Power,
+        Class::Communication,
+        Class::Printer,
+        Class::Generic,
+    ];
+
+    pub fn parse(value: &str) -> Class {
+        Class::ALL.into_iter().find(|c| c.as_str() == value).unwrap_or(Class::Generic)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -67,6 +91,13 @@ impl Units {
             Units::MilliwattHours => Some("mWh"),
             Units::MilliampHours => Some("mAh"),
         }
+    }
+
+    fn parse(value: &str) -> Units {
+        [Units::Bytes, Units::Hertz, Units::BitsPerSecond, Units::MilliwattHours, Units::MilliampHours]
+            .into_iter()
+            .find(|u| u.as_str() == Some(value))
+            .unwrap_or_default()
     }
 }
 
@@ -238,6 +269,67 @@ impl Node {
         }
         Value::Object(o)
     }
+
+    pub fn from_json(value: &Value) -> Option<Node> {
+        let o = value.as_object()?;
+        let text = |key: &str| match o.get(key)? {
+            Value::String(s) => Some(s.clone()),
+            Value::Number(n) => Some(n.to_string()),
+            _ => None,
+        };
+        let number = |key: &str| o.get(key)?.as_f64();
+        let pairs = |key: &str| -> Vec<(String, String)> {
+            o.get(key).and_then(Value::as_object).map_or_else(Vec::new, |m| {
+                m.iter()
+                    .map(|(k, v)| {
+                        let v = match v {
+                            Value::String(s) => s.clone(),
+                            Value::Bool(_) => String::new(),
+                            other => other.to_string(),
+                        };
+                        (k.clone(), v)
+                    })
+                    .collect()
+            })
+        };
+        let mut node = Node::new(Class::parse(&text("class").unwrap_or_default()), text("id").unwrap_or_default());
+        node.description = text("description");
+        node.product = text("product");
+        node.vendor = text("vendor");
+        node.version = text("version");
+        node.serial = text("serial");
+        node.businfo = text("businfo");
+        node.logicalname = match o.get("logicalname") {
+            Some(Value::String(s)) => vec![s.clone()],
+            Some(Value::Array(a)) => a.iter().filter_map(|v| v.as_str().map(String::from)).collect(),
+            _ => Vec::new(),
+        };
+        node.units = text("units").map(|u| Units::parse(&u)).unwrap_or_default();
+        node.size = number("size");
+        node.capacity = number("capacity");
+        node.clock = number("clock");
+        node.width = o.get("width").and_then(Value::as_u64);
+        node.config = pairs("configuration");
+        node.caps = pairs("capabilities");
+        node.children =
+            o.get("children").and_then(Value::as_array).map_or_else(Vec::new, |c| c.iter().filter_map(Node::from_json).collect());
+        Some(node)
+    }
+
+    pub fn parse_export(text: &str) -> Option<Node> {
+        let value: Value = serde_json::from_str(text).ok()?;
+        let mut root = match &value {
+            Value::Array(items) if items.len() == 1 => Node::from_json(&items[0])?,
+            Value::Array(items) => {
+                let mut root = Node::new(Class::System, "computer");
+                root.children = items.iter().filter_map(Node::from_json).collect();
+                root
+            }
+            other => Node::from_json(other)?,
+        };
+        root.number(0);
+        Some(root)
+    }
 }
 
 pub const AUDIO_JACK: &str = "Audio jack";
@@ -286,5 +378,26 @@ mod tests {
         assert_eq!(json["units"], "bytes");
         assert_eq!(json["logicalname"], "/dev/sda");
         assert_eq!(json["capabilities"]["removable"], true);
+    }
+
+    #[test]
+    fn reads_its_own_export_back() {
+        let mut root = tree();
+        let mut disk = Node::new(Class::Disk, "disk");
+        disk.size = Some(512e9);
+        disk.units = Units::Bytes;
+        disk.product = Some("Samsung SSD".into());
+        disk.logicalname = vec!["/dev/sda".into(), "/dev/sda1".into()];
+        disk.set("driver", "nvme");
+        disk.cap("removable", "");
+        root.children.push(disk);
+        root.number(0);
+        let text = serde_json::to_string(&root.to_json()).expect("json");
+        let back = Node::parse_export(&text).expect("parsed");
+        assert_eq!(back.to_json(), root.to_json());
+        let wrapped = format!("[{text}]");
+        assert_eq!(Node::parse_export(&wrapped).map(|n| n.flatten().len()), Some(5));
+        assert!(Node::parse_export("not json").is_none());
+        assert_eq!(Class::parse("nonsense"), Class::Generic);
     }
 }
