@@ -56,7 +56,7 @@ fn write_json_to(dir: &Path, root: &Node, hostname: &str) -> io::Result<PathBuf>
     Ok(path)
 }
 
-fn download_dir() -> Option<PathBuf> {
+pub(super) fn download_dir() -> Option<PathBuf> {
     let home = PathBuf::from(std::env::var_os("HOME")?);
     let config = std::env::var_os("XDG_CONFIG_HOME").map_or_else(|| home.join(".config"), PathBuf::from);
     Some(download_dir_in(&home, &config))

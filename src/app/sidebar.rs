@@ -26,7 +26,7 @@ impl HwApp {
                     ui.sidebar_label(t!(section));
                 }
                 let item = ui.sidebar_item(&mut self.page, page, t!(page.id())).icon(page.icon());
-                if scan.is_some() && page != Page::Overview {
+                if scan.is_some() && page.counted() {
                     item.badge(page.count(&nodes));
                 }
             }

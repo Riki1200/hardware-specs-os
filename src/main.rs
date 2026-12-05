@@ -4,6 +4,7 @@ mod format;
 mod i18n;
 mod live;
 mod model;
+mod monitor;
 mod scan;
 mod settings;
 #[cfg(test)]

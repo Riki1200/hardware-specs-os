@@ -173,6 +173,20 @@ pub fn stat_tile(ui: &mut Ui<'_>, label: String, value: String, color: Color) {
     });
 }
 
+pub fn mini_stats(ui: &mut Ui<'_>, items: Vec<(String, String)>, color: Color) {
+    if items.is_empty() {
+        return;
+    }
+    ui.grid(120).w_fill().gap(8).children(|ui| {
+        for (label, value) in items {
+            ui.column().w_fill().p(10).gap(2).rounded(8).bg(color.alpha(0.08)).children(|ui| {
+                ui.text(label).text_sm().muted().truncate();
+                ui.text(value).font_bold().text_color(color).truncate();
+            });
+        }
+    });
+}
+
 pub fn section_title(ui: &mut Ui<'_>, text: impl std::fmt::Display) {
     ui.text(text).font_semibold().text_size(17);
 }

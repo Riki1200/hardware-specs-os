@@ -30,6 +30,8 @@ helper tools like `lshw`, `lspci`, `dmidecode` or `udevadm`. A full scan of a ty
 | ![All devices](docs/screenshots/devices.png) | ![Light theme](docs/screenshots/overview-light.png) |
 | **Device graph** | **Devices by category** |
 | ![Device graph](docs/screenshots/devices-graph.png) | ![Devices by category](docs/screenshots/devices-categories.png) |
+| **Sensors** | **Activity** |
+| ![Sensors](docs/screenshots/sensors.png) | ![Activity](docs/screenshots/activity.png) |
 | **Instruction set extensions** | **Spanish interface** |
 | ![Instruction set extensions](docs/screenshots/processor-extensions.png) | ![Spanish interface](docs/screenshots/overview-es.png) |
 
@@ -44,20 +46,31 @@ helper tools like `lshw`, `lspci`, `dmidecode` or `udevadm`. A full scan of a ty
 - **Memory**: installed, usable and maximum capacity, a visual map of the DIMM slots, and a chart of how RAM
   is split between applications, cache and free memory.
 - **Graphics**: graphics cards and monitors in separate sections, with PCIe link, VRAM, driver, GPU
-  temperature and EDID details (size, resolution, refresh rate, manufacture date).
+  temperature and EDID details (size, resolution, refresh rate, manufacture date). AMD cards also show live
+  GPU load, VRAM in use and core and memory clocks.
 - **Storage**: capacity by file system and space in use, drives grouped by type (NVMe, SSD, HDD, removable),
-  partition maps, mount points and the controllers behind them.
+  partition maps, mount points, the controllers behind them and live read and write rates. NVMe drives can
+  show their SMART health (life left, spare, temperature, power-on hours, data written, media errors)
+  after a one-time authorization.
 - **Network**: totals for adapters, connections, IP addresses and live traffic, with adapters grouped into
   Ethernet and wireless.
 - **Audio**: sound devices grouped into onboard, HDMI/DisplayPort and USB audio, with their jacks.
-- **Peripherals**: charts by type and by connection, and sections for keyboards, mice, game controllers,
-  wireless and Bluetooth, batteries, hubs, and buttons and ports.
-- **System**: motherboard, firmware, Secure Boot and boot mode.
+- **Peripherals**: charts by type and by connection, an interactive USB map with every bus, hub and device
+  and its negotiated speed, and sections for keyboards, mice, game controllers, wireless and Bluetooth,
+  batteries, hubs, and buttons and ports.
+- **Sensors**: every hwmon temperature, fan, voltage, power and current reading grouped by component, with
+  limits and temperature history, plus laptop and wireless device batteries with charge, health, cycles and
+  power draw.
+- **Activity**: CPU and private memory by application as donut charts and top lists, and per-disk read and
+  write activity.
+- **System**: motherboard, firmware, Secure Boot and boot mode, and hardware changes: save a reference of
+  your devices and see what was added or removed since then.
 - **All devices**: the complete hardware tree with search and an option to hide bridges and buses, shown
   as a classic tree, an interactive graph, or grouped by category with charts and filters. In the graph you can drag to pan, use `Ctrl` + scroll
   to zoom, click a device to see its details, and expand or collapse branches with the `+N` badges or a
   double-click.
-- Search on every page, copy a plain-text summary, and export the tree as JSON (`Ctrl+E`).
+- Search on every page, copy a plain-text summary, export the tree as JSON (`Ctrl+E`), and save a styled
+  HTML report of the whole machine from the menu.
 - Light, dark and system appearance, and six languages, all remembered between sessions.
 
 ## Requirements
@@ -105,6 +118,8 @@ Options:
   -j, --json       print the hardware tree as JSON (lshw-compatible schema)
       --dump-smbios
                    write the raw SMBIOS table to stdout (requires root)
+      --dump-nvme-health
+                   write the NVMe SMART health logs to stdout (requires root)
   -V, --version    print the version
   -h, --help       print this help
 ```
@@ -125,6 +140,10 @@ working.
 | Firmware and board | `/sys/class/dmi/id`, readable without root |
 | Memory modules | The SMBIOS table in `/sys/firmware/dmi/tables/DMI`, which is root-only |
 | Live data | `/proc/stat`, `/proc/meminfo`, interface counters in `/sys/class/net`, hwmon sensors and `statvfs` |
+| Sensors and batteries | `/sys/class/hwmon` and `/sys/class/power_supply` |
+| GPU activity | `gpu_busy_percent`, `mem_info_vram_*` and `pp_dpm_*` under `/sys/class/drm` |
+| Disk and process activity | `/proc/diskstats` and `/proc/<pid>/stat` and `statm` |
+| NVMe health | The SMART / Health Information log page, read with the `NVME_IOCTL_ADMIN_CMD` ioctl |
 
 ### Reading SMBIOS
 
@@ -132,6 +151,9 @@ Memory modules, empty slots and some firmware details only exist in the SMBIOS t
 exposes to root alone. hardware-specs-os never runs as root by default. Clicking **Read SMBIOS** runs
 `pkexec hardware-specs-os --dump-smbios`, which copies the table to stdout and exits. The interface then parses it
 as your regular user and keeps it in memory for later rescans.
+
+NVMe health works the same way: **Check health** on the Storage page runs
+`pkexec hardware-specs-os --dump-nvme-health`, which prints the health log of each NVMe controller and exits.
 
 ## Languages
 
@@ -153,7 +175,8 @@ Device descriptions, property names and values come from the scanner in English 
 ## Settings
 
 Language, appearance and the device view (tree, graph or categories) are saved to `$XDG_CONFIG_HOME/hardware-specs-os/settings.conf`
-(`~/.config/hardware-specs-os/settings.conf` by default).
+(`~/.config/hardware-specs-os/settings.conf` by default). The hardware reference used to detect changes is
+saved next to it as `baseline.txt`. HTML reports go to your Downloads folder.
 
 ## Keyboard shortcuts
 
@@ -171,9 +194,10 @@ src/
   model.rs         hardware tree and JSON export
   format.rs        size, frequency and rate formatting
   live.rs          live CPU, memory, network, disk and sensor sampling
+  monitor.rs       sensor, battery, GPU, disk I/O and process readers
   i18n.rs          language list and translation lookup
   settings.rs      persisted preferences
-  scan/            sysfs, SMBIOS, EDID, CPU and network readers
+  scan/            sysfs, SMBIOS, EDID, CPU, network and NVMe health readers
   app/             interface: pages, cards, widgets, sidebar and theme
 locales/           Fluent translations
 data/              embedded pci.ids and usb.ids
@@ -185,12 +209,12 @@ docs/screenshots/  images used in this README
 
 ## Releases
 
-Pushing a tag such as `v0.3.0` runs the release workflow. It builds `linux-x86_64` and `linux-arm64` binaries and
+Pushing a tag such as `v0.4.0` runs the release workflow. It builds `linux-x86_64` and `linux-arm64` binaries and
 publishes them, with SHA-256 checksums, as a GitHub release:
 
 ```sh
-git tag v0.3.0
-git push origin v0.3.0
+git tag v0.4.0
+git push origin v0.4.0
 ```
 
 ## Development

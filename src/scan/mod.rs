@@ -3,6 +3,7 @@ mod devices;
 mod edid;
 mod ids;
 mod net;
+pub mod nvme;
 mod smbios;
 mod util;
 
@@ -19,6 +20,7 @@ use util::{exists, read, read_hex, read_num, subdirs};
 
 pub const SMBIOS_TABLE: &str = "/sys/firmware/dmi/tables/DMI";
 const SMBIOS_ENTRY_POINT: &str = "/sys/firmware/dmi/tables/smbios_entry_point";
+const NVME_CLASS: &str = "/sys/class/nvme";
 const DMI_DIR: &str = "/sys/class/dmi/id";
 const PKEXEC_DISMISSED: i32 = 126;
 const PKEXEC_NOT_AUTHORIZED: i32 = 127;
@@ -42,7 +44,7 @@ impl fmt::Display for SmbiosError {
         match self {
             SmbiosError::Launch(e) => write!(f, "could not run pkexec: {e}"),
             SmbiosError::Cancelled => f.write_str("authentication was cancelled or denied"),
-            SmbiosError::Failed(reason) => write!(f, "could not read the SMBIOS table: {reason}"),
+            SmbiosError::Failed(reason) => write!(f, "the privileged reader failed: {reason}"),
         }
     }
 }
@@ -61,6 +63,28 @@ pub fn read_smbios_elevated() -> Result<Vec<u8>, SmbiosError> {
         Some(PKEXEC_DISMISSED | PKEXEC_NOT_AUTHORIZED) => Err(SmbiosError::Cancelled),
         _ => Err(SmbiosError::Failed(String::from_utf8_lossy(&output.stderr).trim().to_string())),
     }
+}
+
+pub fn nvme_logs() -> Vec<(String, Vec<u8>)> {
+    nvme::controllers(Path::new(NVME_CLASS)).into_iter().filter_map(|name| Some((name.clone(), nvme::read_log(&name).ok()?))).collect()
+}
+
+pub fn read_health() -> Vec<(String, nvme::Health)> {
+    nvme_logs().into_iter().filter_map(|(name, log)| Some((name, nvme::Health::parse(&log)?))).collect()
+}
+
+pub fn read_health_elevated() -> Result<Vec<(String, nvme::Health)>, SmbiosError> {
+    let exe = std::env::current_exe().map_err(SmbiosError::Launch)?;
+    let output = Command::new("pkexec").arg(exe).arg("--dump-nvme-health").output().map_err(SmbiosError::Launch)?;
+    match output.status.code() {
+        Some(0) => Ok(nvme::decode(&String::from_utf8_lossy(&output.stdout))),
+        Some(PKEXEC_DISMISSED | PKEXEC_NOT_AUTHORIZED) => Err(SmbiosError::Cancelled),
+        _ => Err(SmbiosError::Failed(String::from_utf8_lossy(&output.stderr).trim().to_string())),
+    }
+}
+
+pub fn has_nvme() -> bool {
+    !nvme::controllers(Path::new(NVME_CLASS)).is_empty()
 }
 
 pub fn scan(smbios: Option<&[u8]>) -> Scan {

@@ -50,9 +50,40 @@ fn plain(v: f64) -> String {
     if v.fract() == 0.0 { format!("{}", v as i64) } else { format!("{v:.2}") }
 }
 
+pub fn local_time(seconds: i64) -> String {
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    let time: libc::time_t = seconds as libc::time_t;
+    if unsafe { libc::localtime_r(&time, &mut tm) }.is_null() {
+        return String::new();
+    }
+    format!("{:04}-{:02}-{:02} {:02}:{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min)
+}
+
+pub fn now() -> String {
+    let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    local_time(seconds as i64)
+}
+
+pub fn duration_hours(hours: u64) -> String {
+    match hours {
+        0..48 => format!("{hours} h"),
+        _ => format!("{hours} h · {} d", hours / 24),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn formats_durations_and_dates() {
+        assert_eq!(duration_hours(5), "5 h");
+        assert_eq!(duration_hours(4321), "4321 h · 180 d");
+        let date = local_time(1_700_000_000);
+        assert_eq!(date.len(), 16);
+        assert!(date.starts_with("2023-11-1"));
+        assert_eq!(now().len(), 16);
+    }
 
     #[test]
     fn formats_binary_sizes() {

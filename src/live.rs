@@ -4,6 +4,8 @@ use std::fs;
 use std::path::Path;
 use std::time::Instant;
 
+use crate::monitor::{self, Battery, Chip, Gpu, Kind, Process};
+
 pub const HISTORY: usize = 90;
 
 #[derive(Default, Clone, Copy)]
@@ -27,6 +29,17 @@ pub struct Traffic {
     pub tx_history: Vec<f32>,
     rx_bytes: u64,
     tx_bytes: u64,
+}
+
+#[derive(Default)]
+pub struct DiskIo {
+    pub name: String,
+    pub read_rate: f64,
+    pub write_rate: f64,
+    pub read_total: u64,
+    pub written_total: u64,
+    pub read_history: Vec<f32>,
+    pub write_history: Vec<f32>,
 }
 
 #[derive(Default)]
@@ -54,6 +67,17 @@ pub struct Live {
     pub desktop: String,
     pub disks: Vec<Disk>,
     pub traffic: HashMap<String, Traffic>,
+    pub chips: Vec<Chip>,
+    pub sensor_history: HashMap<String, Vec<f32>>,
+    pub batteries: Vec<Battery>,
+    pub on_ac: Option<bool>,
+    pub gpus: Vec<Gpu>,
+    pub gpu_history: HashMap<String, Vec<f32>>,
+    pub disk_io: Vec<DiskIo>,
+    pub processes: Vec<Process>,
+    pub track_processes: bool,
+    previous_ticks: HashMap<u32, u64>,
+    previous_process_sample: Option<Instant>,
 }
 
 impl Live {
@@ -103,6 +127,64 @@ impl Live {
         (self.cpu_temperature, self.gpu_temperature) = temperatures(Path::new("/sys/class/hwmon"));
         self.uptime_seconds = parse_uptime(&read_trimmed("/proc/uptime"));
         self.load = parse_load(&read_trimmed("/proc/loadavg"));
+        self.sample_sensors(monitor::read_chips(Path::new("/sys/class/hwmon")));
+        (self.batteries, self.on_ac) = monitor::read_batteries(Path::new("/sys/class/power_supply"));
+        self.sample_gpus(monitor::read_gpus(Path::new("/sys/class/drm")));
+        self.sample_disk_io(&read_trimmed("/proc/diskstats"), elapsed);
+        if self.track_processes {
+            self.sample_processes(now);
+        } else {
+            self.previous_process_sample = None;
+        }
+    }
+
+    fn sample_sensors(&mut self, chips: Vec<Chip>) {
+        for reading in chips.iter().flat_map(|c| &c.readings) {
+            if matches!(reading.kind, Kind::Temperature | Kind::Fan | Kind::Power) {
+                push(self.sensor_history.entry(reading.key.clone()).or_default(), reading.value as f32);
+            }
+        }
+        self.chips = chips;
+    }
+
+    fn sample_gpus(&mut self, gpus: Vec<Gpu>) {
+        for gpu in &gpus {
+            if let Some(busy) = gpu.busy {
+                push(self.gpu_history.entry(gpu.slot.clone()).or_default(), busy as f32);
+            }
+        }
+        self.gpus = gpus;
+    }
+
+    fn sample_disk_io(&mut self, diskstats: &str, elapsed: f64) {
+        let counters = monitor::parse_diskstats(diskstats);
+        let mut next = Vec::with_capacity(counters.len());
+        for counter in counters {
+            let mut io = match self.disk_io.iter().position(|d| d.name == counter.name) {
+                Some(i) => self.disk_io.swap_remove(i),
+                None => DiskIo { name: counter.name.clone(), ..DiskIo::default() },
+            };
+            if elapsed > 0.0 && (io.read_total > 0 || io.written_total > 0) {
+                io.read_rate = counter.read.saturating_sub(io.read_total) as f64 / elapsed;
+                io.write_rate = counter.written.saturating_sub(io.written_total) as f64 / elapsed;
+                push(&mut io.read_history, io.read_rate as f32);
+                push(&mut io.write_history, io.write_rate as f32);
+            }
+            io.read_total = counter.read;
+            io.written_total = counter.written;
+            next.push(io);
+        }
+        self.disk_io = next;
+    }
+
+    fn sample_processes(&mut self, now: Instant) {
+        let samples = monitor::read_processes(Path::new("/proc"));
+        let elapsed = self.previous_process_sample.map_or(0.0, |t| now.duration_since(t).as_secs_f64());
+        let ticks = unsafe { libc::sysconf(libc::_SC_CLK_TCK) }.max(1) as f64;
+        let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(1) as f64;
+        self.processes = monitor::process_usage(&samples, &self.previous_ticks, elapsed, ticks, page, self.cores.len());
+        self.previous_ticks = samples.iter().map(|s| (s.pid, s.ticks)).collect();
+        self.previous_process_sample = Some(now);
     }
 
     fn sample_cpu(&mut self, stat: &str) {

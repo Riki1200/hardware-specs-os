@@ -155,6 +155,7 @@ pub struct GraphState {
     drag: Option<Drag>,
     fit_pending: bool,
     locate_pending: bool,
+    depth: usize,
 }
 
 impl Default for GraphState {
@@ -167,13 +168,18 @@ impl Default for GraphState {
             drag: None,
             fit_pending: true,
             locate_pending: false,
+            depth: DEFAULT_DEPTH,
         }
     }
 }
 
 impl GraphState {
+    pub fn with_depth(depth: usize) -> GraphState {
+        GraphState { depth, ..GraphState::default() }
+    }
+
     pub fn is_open(&self, node: &Node, depth: usize, forced: &HashSet<usize>) -> bool {
-        self.expanded.get(&node.idx).copied().unwrap_or(depth < DEFAULT_DEPTH || forced.contains(&node.idx))
+        self.expanded.get(&node.idx).copied().unwrap_or(depth < self.depth || forced.contains(&node.idx))
     }
 
     pub fn toggle(&mut self, placed: &Placed) {
@@ -273,7 +279,10 @@ pub fn graph_view(
             let node = nodes.iter().find(|n| n.idx == placed.idx).copied().unwrap_or(root);
             Card {
                 title: title(node),
-                subtitle: i18n::class_name(node.class),
+                subtitle: match node.config("speed") {
+                    Some(speed) => format!("{} · {speed}", i18n::class_name(node.class)),
+                    None => i18n::class_name(node.class),
+                },
                 class: node.class,
                 dimmed: !query.is_empty() && !node.matches(query),
             }
@@ -717,6 +726,7 @@ mod tests {
         assert!(state.is_open(&root, 0, &forced));
         assert!(!state.is_open(&usb, 2, &forced));
         assert!(state.is_open(&usb, 2, &HashSet::from([usb.idx])));
+        assert!(GraphState::with_depth(6).is_open(&usb, 2, &forced));
 
         let graph = layout(&root, true, &|n, d| state.is_open(n, d, &forced));
         let placed = graph.nodes.iter().find(|p| p.idx == usb.idx).expect("placed").clone();

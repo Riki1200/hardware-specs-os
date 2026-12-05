@@ -627,9 +627,13 @@ pub fn is_game_controller(node: &Node) -> bool {
 }
 
 pub fn group_by<'a, K: Ord + Copy>(nodes: impl IntoIterator<Item = &'a Node>, key: impl Fn(&Node) -> K) -> Vec<(K, Vec<&'a Node>)> {
-    let mut groups: BTreeMap<K, Vec<&'a Node>> = BTreeMap::new();
-    for node in nodes {
-        groups.entry(key(node)).or_default().push(node);
+    group_by_key(nodes, |node| key(node))
+}
+
+pub fn group_by_key<T, K: Ord + Copy>(items: impl IntoIterator<Item = T>, key: impl Fn(&T) -> K) -> Vec<(K, Vec<T>)> {
+    let mut groups: BTreeMap<K, Vec<T>> = BTreeMap::new();
+    for item in items {
+        groups.entry(key(&item)).or_default().push(item);
     }
     groups.into_iter().collect()
 }

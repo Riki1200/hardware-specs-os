@@ -29,6 +29,10 @@ pub fn install(language: &str) {
     }
 }
 
+pub fn current_language() -> String {
+    cpui::i18n::language().unwrap_or_else(|| DEFAULT_LANGUAGE.to_string())
+}
+
 pub fn text(id: &str) -> String {
     t!(id).to_string()
 }

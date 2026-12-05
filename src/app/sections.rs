@@ -3,9 +3,11 @@ use std::collections::{BTreeMap, HashMap};
 use cpui::{CursorIcon, IconName, Ui, t};
 
 use super::HwApp;
-use super::cards::{device_grid, empty_state, stat_tile};
+use super::baseline::{compare, fingerprint};
+use super::cards::{device_card, device_grid, empty_state, stat_tile};
 use super::categories::{AudioKind, Bus, Category, Peripheral, buses, group_by};
 use super::charts::{Breakdown, Slice, breakdown, count, group_header};
+use super::graph::graph_view;
 use super::page::Page;
 use super::theme::{self, class_icon};
 use super::widgets::icon_chip;
@@ -15,6 +17,9 @@ use crate::scan::Scan;
 
 const GROUP_MIN_WIDTH: f32 = 420.0;
 const CHART_MIN_WIDTH: f32 = 440.0;
+const USB_MAP_HEIGHT: f32 = 560.0;
+const DETAIL_WIDTH: f32 = 400.0;
+const CHANGES_SHOWN: usize = 12;
 
 pub fn category_slices(groups: &[(Category, Vec<&Node>)]) -> Vec<Slice> {
     groups.iter().map(|(category, nodes)| Slice::new(i18n::text(category.id()), nodes.len() as f64, category.color())).collect()
@@ -28,6 +33,23 @@ pub fn bus_slices(root: &Node, include: &dyn Fn(&Node) -> bool) -> Vec<Slice> {
         }
     }
     counts.into_iter().map(|(bus, n)| Slice::new(i18n::text(bus.id()), n as f64, bus.color())).collect()
+}
+
+pub fn usb_tree(root: &Node) -> Node {
+    fn prune(node: &Node) -> Node {
+        let mut copy = node.clone();
+        copy.children = node.children.iter().filter(|c| !c.is_evdev()).map(prune).collect();
+        copy
+    }
+    let mut tree = Node::new(Class::Bus, "usb");
+    tree.idx = usize::MAX;
+    tree.product = Some("USB".into());
+    tree.children = root.flatten().into_iter().filter(|n| n.id == "usbhost").map(prune).collect();
+    tree
+}
+
+pub fn usb_devices(tree: &Node) -> usize {
+    tree.flatten().into_iter().filter(|n| n.is_usb() && n.class != Class::Bus).count()
 }
 
 pub fn listed(node: &Node, show_bridges: bool) -> bool {
@@ -56,7 +78,7 @@ impl HwApp {
         }
     }
 
-    pub(super) fn peripherals(&self, ui: &mut Ui<'_>, scan: &Scan) {
+    pub(super) fn peripherals(&mut self, ui: &mut Ui<'_>, scan: &Scan) {
         let nodes = self.filtered(scan, Page::Peripherals);
         if nodes.is_empty() {
             empty_state(ui, Page::Peripherals.icon());
@@ -96,9 +118,92 @@ impl HwApp {
                 },
             );
         });
+        if self.query.trim().is_empty() {
+            self.usb_map(ui, scan);
+        }
         for (kind, members) in groups {
             group_header(ui, kind.icon(), kind.color(), i18n::text(kind.id()), members.len());
             device_grid(ui, &members, kind.icon());
+        }
+    }
+
+    fn usb_map(&mut self, ui: &mut Ui<'_>, scan: &Scan) {
+        let tree = usb_tree(&scan.root);
+        if tree.children.is_empty() {
+            return;
+        }
+        group_header(ui, IconName::Usb, theme::PERIPHERAL, t!("usb-map"), usb_devices(&tree));
+        ui.text(t!("usb-map.description")).text_sm().muted();
+        ui.row().w_fill().gap(20).items_start().children(|ui| {
+            ui.column().w_fill().children(|ui| {
+                graph_view(ui, &tree, &mut self.usb_graph, &mut self.selected, "", true, USB_MAP_HEIGHT);
+            });
+            ui.column().w(DETAIL_WIDTH).gap(16).children(|ui| {
+                match self.selected.and_then(|i| tree.find(i)).filter(|n| n.idx != tree.idx) {
+                    Some(node) => device_card(ui, node, true, |_| {}),
+                    None => {
+                        ui.empty(t!("usb-select")).icon(IconName::Usb).description(t!("usb-select.description"));
+                    }
+                }
+            });
+        });
+    }
+
+    pub(super) fn system(&mut self, ui: &mut Ui<'_>, scan: &Scan) {
+        self.changes_card(ui, scan);
+        self.listing(ui, scan, Page::System);
+    }
+
+    fn changes_card(&mut self, ui: &mut Ui<'_>, scan: &Scan) {
+        let mut save = false;
+        ui.card().children(|ui| {
+            ui.row().w_fill().gap(10).items_center().children(|ui| {
+                icon_chip(ui, IconName::History, theme::SYSTEM, 14.0);
+                ui.heading(t!("changes-title"));
+                ui.spacer();
+                let label = if self.baseline.is_some() { "changes-update" } else { "changes-save" };
+                let button = ui.button(t!(label)).icon(IconName::Save).small();
+                let button = if self.baseline.is_some() { button.outline() } else { button.primary() };
+                save = button.tooltip(t!("changes-save.tooltip")).clicked();
+            });
+            let Some(baseline) = &self.baseline else {
+                ui.text(t!("changes-empty")).text_sm().muted();
+                return;
+            };
+            let changes = compare(&baseline.devices, &fingerprint(&scan.root));
+            ui.text(t!("changes-since", date = baseline.saved.as_str(), count = baseline.devices.len())).text_sm().muted();
+            if changes.is_empty() {
+                ui.row().gap(8).items_center().children(|ui| {
+                    ui.icon(IconName::ShieldCheck).size(16).text_color(theme::COOL);
+                    ui.text(t!("changes-none")).text_sm().font_medium();
+                });
+                return;
+            }
+            ui.grid(380).w_fill().gap(12).children(|ui| {
+                for (key, icon, color, items) in [
+                    ("changes-added", IconName::PlusCircle, theme::COOL, &changes.added),
+                    ("changes-removed", IconName::MinusCircle, theme::HOT, &changes.removed),
+                ] {
+                    if items.is_empty() {
+                        continue;
+                    }
+                    ui.column().w_fill().gap(6).p(12).rounded(8).bg(color.alpha(0.07)).children(|ui| {
+                        ui.row().gap(8).items_center().children(|ui| {
+                            ui.icon(icon).size(16).text_color(color);
+                            ui.text(t!(key, count = items.len())).font_semibold();
+                        });
+                        for item in items.iter().take(CHANGES_SHOWN) {
+                            ui.text(item).text_sm().truncate().w_fill();
+                        }
+                        if items.len() > CHANGES_SHOWN {
+                            ui.text(t!("changes-more", count = items.len() - CHANGES_SHOWN)).text_sm().muted();
+                        }
+                    });
+                }
+            });
+        });
+        if save {
+            self.save_baseline(ui, scan);
         }
     }
 

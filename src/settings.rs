@@ -80,12 +80,16 @@ impl Settings {
     }
 }
 
-fn path() -> Option<PathBuf> {
+pub fn config_dir() -> Option<PathBuf> {
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
-    Some(base.join(env!("CARGO_PKG_NAME")).join(FILE_NAME))
+    Some(base.join(env!("CARGO_PKG_NAME")))
+}
+
+fn path() -> Option<PathBuf> {
+    config_dir().map(|dir| dir.join(FILE_NAME))
 }
 
 fn parse_appearance(value: &str) -> Option<Appearance> {

@@ -1,7 +1,7 @@
 use cpui::{IconName, Sizing, Style, TreeUi, Ui, t};
 
 use super::HwApp;
-use super::cards::{device_card, device_grid, empty_state, section_title, stat_tile, temperature_color};
+use super::cards::{device_card, device_grid, empty_state, mini_stats, section_title, stat_tile, temperature_color};
 use super::categories::{DiskKind, FlagGroup, NetworkKind, group_by};
 use super::charts::{Breakdown, Slice, breakdown, count, group_header};
 use super::graph::{ZOOM_STEP, graph_view};
@@ -12,7 +12,9 @@ use crate::format;
 use crate::i18n;
 use crate::live::HISTORY;
 use crate::model::{Class, Node};
+use crate::monitor::{Chip, ChipKind, Gpu, Kind};
 use crate::scan::Scan;
+use crate::scan::nvme::{self, Health, Status};
 use crate::settings::DeviceView;
 
 const TREE_WIDTH: f32 = 440.0;
@@ -169,15 +171,25 @@ impl HwApp {
         }
         let gpus: Vec<&Node> = nodes.iter().copied().filter(|n| n.class == Class::Display).collect();
         let monitors: Vec<&Node> = nodes.into_iter().filter(|n| n.class == Class::Monitor).collect();
-        for (key, icon, members) in [("graphics-gpus", IconName::Cpu, gpus), ("graphics-monitors", IconName::Monitor, monitors)] {
-            if !members.is_empty() {
-                group_header(ui, icon, theme::GRAPHICS, i18n::text(key), members.len());
-                device_grid(ui, &members, icon);
-            }
+        if !gpus.is_empty() {
+            group_header(ui, IconName::Cpu, theme::GRAPHICS, t!("graphics-gpus"), gpus.len());
+            ui.grid(440).w_fill().gap(16).children(|ui| {
+                for gpu in &gpus {
+                    let slot = gpu.businfo.as_deref().and_then(|b| b.strip_prefix("pci@")).unwrap_or_default();
+                    let stats = self.live.gpus.iter().find(|g| g.slot == slot);
+                    let chip = self.live.chips.iter().find(|c| c.kind == ChipKind::Graphics && c.device.as_deref() == Some(slot));
+                    let history = self.live.gpu_history.get(slot);
+                    ui.key(gpu.idx, |ui| device_card(ui, gpu, false, |ui| gpu_live(ui, stats, chip, history)));
+                }
+            });
+        }
+        if !monitors.is_empty() {
+            group_header(ui, IconName::Monitor, theme::GRAPHICS, t!("graphics-monitors"), monitors.len());
+            device_grid(ui, &monitors, IconName::Monitor);
         }
     }
 
-    pub(super) fn storage(&self, ui: &mut Ui<'_>, scan: &Scan) {
+    pub(super) fn storage(&mut self, ui: &mut Ui<'_>, scan: &Scan) {
         let nodes = self.filtered(scan, Page::Storage);
         let disks: Vec<&Node> = nodes.iter().copied().filter(|n| n.class == Class::Disk).collect();
         if disks.is_empty() && nodes.is_empty() {
@@ -186,14 +198,18 @@ impl HwApp {
         }
         if !disks.is_empty() {
             self.storage_summary(ui, &disks);
+            let mut wants_health = false;
             for (kind, members) in group_by(disks.iter().copied(), DiskKind::of) {
                 group_header(ui, kind.icon(), theme::STORAGE, i18n::text(kind.id()), members.len());
                 ui.grid(520).w_fill().gap(16).children(|ui| {
                     for disk in members {
                         let controller = find_parent(&scan.root, disk.idx).filter(|p| p.class == Class::Storage);
-                        ui.key(disk.idx, |ui| self.disk_card(ui, disk, controller));
+                        wants_health |= ui.key(disk.idx, |ui| self.disk_card(ui, disk, controller));
                     }
                 });
+            }
+            if wants_health {
+                self.start_health(ui);
             }
         }
         let controllers: Vec<&Node> = nodes.into_iter().filter(|n| n.class == Class::Storage).collect();
@@ -249,9 +265,13 @@ impl HwApp {
         });
     }
 
-    fn disk_card(&self, ui: &mut Ui<'_>, disk: &Node, controller: Option<&Node>) {
+    fn disk_card(&self, ui: &mut Ui<'_>, disk: &Node, controller: Option<&Node>) -> bool {
         let size = disk.size.unwrap_or(0.0);
         let volumes: Vec<&Node> = disk.children.iter().filter(|c| c.class == Class::Volume).collect();
+        let device = disk.logicalname.first().map(String::as_str).unwrap_or_default();
+        let io = self.live.disk_io.iter().find(|d| device.strip_prefix("/dev/") == Some(d.name.as_str()));
+        let nvme_controller = nvme::controller_of(device);
+        let mut wants_health = false;
         ui.card().children(|ui| {
             ui.row().w_fill().gap(14).items_center().children(|ui| {
                 super::widgets::icon_chip(ui, class_icon(Class::Disk), theme::STORAGE, 20.0);
@@ -265,6 +285,20 @@ impl HwApp {
                 });
                 ui.text(format::bytes(size)).font_bold().text_color(theme::STORAGE);
             });
+            if let Some(io) = io {
+                ui.row().w_fill().gap(16).items_center().children(|ui| {
+                    dot(ui, theme::DOWNLOAD);
+                    ui.text(t!("activity-read", rate = format::rate(io.read_rate))).text_sm().font_medium();
+                    dot(ui, theme::UPLOAD);
+                    ui.text(t!("activity-write", rate = format::rate(io.write_rate))).text_sm().font_medium();
+                });
+            }
+            if let Some(name) = &nvme_controller {
+                match self.health.get(name) {
+                    Some(health) => health_block(ui, health),
+                    None => wants_health = self.health_prompt(ui),
+                }
+            }
             if size > 0.0 && !volumes.is_empty() {
                 let mut segments: Vec<Segment> = volumes
                     .iter()
@@ -282,6 +316,20 @@ impl HwApp {
                 }
             });
         });
+        wants_health
+    }
+
+    fn health_prompt(&self, ui: &mut Ui<'_>) -> bool {
+        let mut clicked = false;
+        ui.row().w_fill().gap(10).items_center().p(10).rounded(8).bg(theme::STORAGE.alpha(0.06)).children(|ui| {
+            ui.icon(IconName::Shield).size(16).text_color(theme::STORAGE);
+            let message = if self.health_checked { "health-unavailable" } else { "health-prompt" };
+            ui.text(t!(message)).text_sm().muted().w_fill();
+            let pending = self.health_pending.is_some();
+            let button = ui.button(t!("health-read")).icon(IconName::Key).small().outline().loading(pending).disabled(pending);
+            clicked = button.tooltip(t!("health-read.tooltip")).clicked();
+        });
+        clicked
     }
 
     fn volume_row(&self, ui: &mut Ui<'_>, volume: &Node) {
@@ -479,6 +527,84 @@ impl HwApp {
             }
         }
     }
+}
+
+fn gpu_live(ui: &mut Ui<'_>, stats: Option<&Gpu>, chip: Option<&Chip>, history: Option<&Vec<f32>>) {
+    let reading = |kind: Kind| chip.and_then(|c| c.readings.iter().filter(|r| r.kind == kind).max_by(|a, b| a.value.total_cmp(&b.value)));
+    let mut items: Vec<(String, String)> = Vec::new();
+    if let Some(busy) = stats.and_then(|s| s.busy) {
+        items.push((i18n::text("gpu-load"), format!("{:.0}%", busy * 100.0)));
+    }
+    if let Some(stats) = stats
+        && let (Some(used), Some(total)) = (stats.vram_used, stats.vram_total)
+    {
+        items.push((i18n::text("gpu-vram"), format!("{} / {}", format::bytes(used), format::bytes(total))));
+    }
+    if let Some(mhz) = stats.and_then(|s| s.core_mhz) {
+        items.push((i18n::text("gpu-core-clock"), format!("{mhz:.0} MHz")));
+    }
+    if let Some(mhz) = stats.and_then(|s| s.memory_mhz) {
+        items.push((i18n::text("gpu-memory-clock"), format!("{mhz:.0} MHz")));
+    }
+    if let Some(power) = reading(Kind::Power) {
+        items.push((i18n::text("gpu-power"), format!("{:.0} W", power.value)));
+    }
+    if let Some(temperature) = reading(Kind::Temperature) {
+        items.push((i18n::text("gpu-temperature-short"), format!("{:.0} °C", temperature.value)));
+    }
+    if let Some(fan) = reading(Kind::Fan) {
+        items.push((i18n::text("gpu-fan"), format!("{:.0} RPM", fan.value)));
+    }
+    if items.is_empty() {
+        return;
+    }
+    ui.column().w_fill().gap(8).children(|ui| {
+        ui.row().w_fill().gap(8).items_center().children(|ui| {
+            dot(ui, theme::GRAPHICS);
+            ui.text(t!("gpu-live")).text_sm().font_medium();
+        });
+        mini_stats(ui, items, theme::GRAPHICS);
+        if let Some(history) = history.filter(|h| h.len() > 1) {
+            sparkline(ui, &[Series { values: history, color: theme::GRAPHICS }], HISTORY, Some(1.0), 60.0);
+        }
+    });
+}
+
+fn health_block(ui: &mut Ui<'_>, health: &Health) {
+    let (status, color, icon) = match health.status() {
+        Status::Good => ("health-good", theme::COOL, IconName::ShieldCheck),
+        Status::Worn => ("health-worn", theme::WARM, IconName::Warning),
+        Status::Failing => ("health-failing", theme::HOT, IconName::Error),
+    };
+    ui.column().w_fill().gap(10).p(12).rounded(8).bg(color.alpha(0.07)).border(1, color.alpha(0.3)).children(|ui| {
+        ui.row().w_fill().gap(10).items_center().children(|ui| {
+            ui.icon(icon).size(18).text_color(color);
+            ui.text(t!("health-title")).font_semibold().w_fill();
+            let badge = ui.badge(i18n::text(status));
+            match health.status() {
+                Status::Good => drop(badge.success()),
+                Status::Worn => drop(badge.warning()),
+                Status::Failing => drop(badge.danger()),
+            }
+        });
+        ui.row().w_fill().justify_between().children(|ui| {
+            ui.text(t!("health-life")).text_sm().muted();
+            ui.text(format!("{:.0}%", health.life_left() * 100.0)).text_sm().font_semibold();
+        });
+        bar(ui, "health-life", health.life_left(), color);
+        let mut items = Vec::new();
+        if let Some(celsius) = health.temperature {
+            items.push((i18n::text("health-temperature"), format!("{celsius:.0} °C")));
+        }
+        items.push((i18n::text("health-hours"), format::duration_hours(health.power_on_hours)));
+        items.push((i18n::text("health-written"), format::bytes(health.written_bytes)));
+        items.push((i18n::text("health-read"), format::bytes(health.read_bytes)));
+        items.push((i18n::text("health-cycles"), health.power_cycles.to_string()));
+        items.push((i18n::text("health-unsafe"), health.unsafe_shutdowns.to_string()));
+        items.push((i18n::text("health-errors"), health.media_errors.to_string()));
+        items.push((i18n::text("health-spare"), format!("{}%", health.spare)));
+        mini_stats(ui, items, color);
+    });
 }
 
 fn flag_groups(ui: &mut Ui<'_>, cpu: &Node, query: &str) {

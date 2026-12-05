@@ -11,6 +11,8 @@ Options:
   -j, --json       print the hardware tree as JSON (lshw-compatible schema)
       --dump-smbios
                    write the raw SMBIOS table to stdout (requires root)
+      --dump-nvme-health
+                   write the NVMe SMART logs to stdout (requires root)
   -V, --version    print the version
   -h, --help       print this help";
 
@@ -19,6 +21,7 @@ pub enum Command {
     Gui,
     Json,
     DumpSmbios,
+    DumpNvmeHealth,
     Version,
     Help,
 }
@@ -30,6 +33,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
         [arg] => match arg.as_str() {
             "-j" | "--json" => Ok(Command::Json),
             "--dump-smbios" => Ok(Command::DumpSmbios),
+            "--dump-nvme-health" => Ok(Command::DumpNvmeHealth),
             "-V" | "--version" => Ok(Command::Version),
             "-h" | "--help" => Ok(Command::Help),
             other => Err(format!("unknown option '{other}'")),
@@ -43,6 +47,7 @@ pub fn run(command: Command) -> ExitCode {
         Command::Gui => unreachable!("the GUI is started by main"),
         Command::Json => print_json(),
         Command::DumpSmbios => dump_smbios(),
+        Command::DumpNvmeHealth => dump_nvme_health(),
         Command::Version => writeln!(io::stdout(), "{} {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION")),
         Command::Help => writeln!(io::stdout(), "{USAGE}"),
     };
@@ -69,6 +74,14 @@ fn dump_smbios() -> io::Result<()> {
     io::stdout().write_all(&table)
 }
 
+fn dump_nvme_health() -> io::Result<()> {
+    let logs = scan::nvme_logs();
+    if logs.is_empty() && scan::has_nvme() {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "cannot read the NVMe health logs"));
+    }
+    io::stdout().write_all(scan::nvme::encode(&logs).as_bytes())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -83,6 +96,7 @@ mod tests {
         assert_eq!(parse_args(&["--json"]), Ok(Command::Json));
         assert_eq!(parse_args(&["-j"]), Ok(Command::Json));
         assert_eq!(parse_args(&["--dump-smbios"]), Ok(Command::DumpSmbios));
+        assert_eq!(parse_args(&["--dump-nvme-health"]), Ok(Command::DumpNvmeHealth));
         assert_eq!(parse_args(&["-V"]), Ok(Command::Version));
         assert_eq!(parse_args(&["--help"]), Ok(Command::Help));
     }

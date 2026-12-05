@@ -13,12 +13,14 @@ pub enum Page {
     Network,
     Audio,
     Peripherals,
+    Sensors,
+    Activity,
     System,
     Devices,
 }
 
 impl Page {
-    pub const ALL: [Page; 10] = [
+    pub const ALL: [Page; 12] = [
         Page::Overview,
         Page::Processor,
         Page::Memory,
@@ -27,6 +29,8 @@ impl Page {
         Page::Network,
         Page::Audio,
         Page::Peripherals,
+        Page::Sensors,
+        Page::Activity,
         Page::System,
         Page::Devices,
     ];
@@ -41,6 +45,8 @@ impl Page {
             Page::Network => "page-network",
             Page::Audio => "page-audio",
             Page::Peripherals => "page-peripherals",
+            Page::Sensors => "page-sensors",
+            Page::Activity => "page-activity",
             Page::System => "page-system",
             Page::Devices => "page-devices",
         }
@@ -56,6 +62,8 @@ impl Page {
             Page::Network => IconName::Wifi,
             Page::Audio => IconName::Headphones,
             Page::Peripherals => IconName::Usb,
+            Page::Sensors => IconName::Flame,
+            Page::Activity => IconName::Timer,
             Page::System => IconName::Server,
             Page::Devices => IconName::ListTree,
         }
@@ -71,12 +79,15 @@ impl Page {
             Page::Network => theme::NETWORK,
             Page::Audio => theme::AUDIO,
             Page::Peripherals => theme::PERIPHERAL,
+            Page::Sensors => theme::PLATFORM,
+            Page::Activity => theme::CONNECTIVITY,
         }
     }
 
     pub const fn section(self) -> Option<&'static str> {
         match self {
             Page::Processor => Some("nav-components"),
+            Page::Sensors => Some("nav-monitoring"),
             Page::System => Some("nav-system"),
             _ => None,
         }
@@ -86,9 +97,13 @@ impl Page {
         !matches!(self, Page::Overview)
     }
 
+    pub const fn counted(self) -> bool {
+        !matches!(self, Page::Overview | Page::Sensors | Page::Activity)
+    }
+
     pub fn includes(self, node: &Node) -> bool {
         match self {
-            Page::Overview | Page::Devices => false,
+            Page::Overview | Page::Devices | Page::Sensors | Page::Activity => false,
             Page::Processor => node.class == Class::Processor || node.is_cache(),
             Page::Memory => node.class == Class::Memory && !node.is_cache() && !node.is_firmware(),
             Page::Graphics => matches!(node.class, Class::Display | Class::Monitor),

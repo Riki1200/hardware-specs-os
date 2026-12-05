@@ -1,16 +1,20 @@
+mod baseline;
 mod cards;
 mod categories;
 mod charts;
 mod export;
 mod graph;
+mod monitoring;
 mod overview;
 mod page;
 mod pages;
+mod report;
 mod sections;
 mod sidebar;
 mod theme;
 mod widgets;
 
+use std::collections::HashMap;
 use std::process::ExitCode;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
@@ -19,11 +23,13 @@ use cpui::{App, IconName, Options, Shortcut, Style, Ui, t};
 
 use crate::i18n;
 use crate::live::Live;
+use crate::scan::nvme::Health;
 use crate::scan::{self, Scan, SmbiosError};
 use crate::settings::Settings;
 use page::Page;
 use widgets::icon_chip;
 
+const USB_DEPTH: usize = 8;
 const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
 const ICON: &[u8] = include_bytes!("../../assets/icons/png/256.png");
 
@@ -61,8 +67,15 @@ struct HwApp {
     show_bridges: bool,
     graph: graph::GraphState,
     category_filter: Option<categories::Category>,
+    usb_graph: graph::GraphState,
+    health: HashMap<String, Health>,
+    health_pending: Option<Receiver<HealthResult>>,
+    health_checked: bool,
+    baseline: Option<baseline::Baseline>,
     settings: Settings,
 }
+
+type HealthResult = Result<Vec<(String, Health)>, SmbiosError>;
 
 impl HwApp {
     fn new(settings: Settings) -> HwApp {
@@ -80,6 +93,11 @@ impl HwApp {
             show_bridges: false,
             graph: graph::GraphState::default(),
             category_filter: None,
+            usb_graph: graph::GraphState::with_depth(USB_DEPTH),
+            health: scan::read_health().into_iter().collect(),
+            health_pending: None,
+            health_checked: false,
+            baseline: baseline::load(),
             settings,
         }
     }
@@ -127,7 +145,58 @@ impl HwApp {
         }
     }
 
+    fn start_health(&mut self, ui: &mut Ui<'_>) {
+        if self.health_pending.is_some() {
+            return;
+        }
+        let (sender, receiver) = channel();
+        let waker = ui.waker();
+        std::thread::spawn(move || {
+            let _ = sender.send(scan::read_health_elevated());
+            waker.wake();
+        });
+        self.health_pending = Some(receiver);
+    }
+
+    fn poll_health(&mut self, ui: &mut Ui<'_>) {
+        let Some(result) = self.health_pending.as_ref().and_then(|r| r.try_recv().ok()) else {
+            return;
+        };
+        self.health_pending = None;
+        self.health_checked = true;
+        match result {
+            Ok(logs) => {
+                ui.toast(t!("toast-health-done")).description(t!("toast-health-detail", count = logs.len())).success();
+                self.health = logs.into_iter().collect();
+            }
+            Err(SmbiosError::Cancelled) => {}
+            Err(error) => drop(ui.toast(t!("toast-health-failed")).description(error.to_string()).danger()),
+        }
+    }
+
+    fn save_baseline(&mut self, ui: &mut Ui<'_>, scan: &Scan) {
+        let saved = baseline::Baseline { saved: crate::format::now(), devices: baseline::fingerprint(&scan.root) };
+        match baseline::save(&saved) {
+            Ok(()) => {
+                ui.toast(t!("toast-baseline-saved")).success();
+                self.baseline = Some(saved);
+            }
+            Err(error) => drop(ui.toast(t!("toast-baseline-failed")).description(error.to_string()).danger()),
+        }
+    }
+
+    fn export_report(&self, ui: &mut Ui<'_>, scan: &Scan) {
+        match report::write_report(&scan.root, &self.live) {
+            Ok(path) => {
+                ui.toast(t!("toast-report-saved")).description(path.display().to_string()).success();
+                let _ = std::process::Command::new("xdg-open").arg(&path).spawn();
+            }
+            Err(error) => drop(ui.toast(t!("toast-export-failed")).description(error.to_string()).danger()),
+        }
+    }
+
     fn sample(&mut self, ui: &mut Ui<'_>) {
+        self.live.track_processes = self.page == Page::Activity;
         let now = ui.elapsed();
         if now.saturating_sub(self.last_sample) >= SAMPLE_INTERVAL {
             self.last_sample = now;
@@ -198,6 +267,9 @@ impl HwApp {
             if ui.menu_item(t!("action-export")).icon(IconName::Download).shortcut(Shortcut::command('e')).clicked() {
                 self.export_json(ui, scan);
             }
+            if ui.menu_item(t!("action-report")).icon(IconName::FileText).clicked() {
+                self.export_report(ui, scan);
+            }
         });
     }
 
@@ -231,7 +303,9 @@ impl HwApp {
             Page::Devices => self.devices(ui, scan),
             Page::Audio => self.audio(ui, scan),
             Page::Peripherals => self.peripherals(ui, scan),
-            Page::System => self.listing(ui, scan, Page::System),
+            Page::Sensors => self.sensors(ui, scan),
+            Page::Activity => self.activity(ui, scan),
+            Page::System => self.system(ui, scan),
         }
     }
 }
@@ -243,6 +317,7 @@ impl App for HwApp {
             self.start_scan(ui, false);
         }
         self.poll(ui);
+        self.poll_health(ui);
         self.sample(ui);
         let scan = self.scan.take();
         self.shortcuts(ui, scan.as_ref());
@@ -366,7 +441,7 @@ mod tests {
         failed.error = Some(SmbiosError::Cancelled);
         assert!(screen.render(&mut failed).iter().any(|l| l == &i18n::text("error-cancelled")));
 
-        for page in Page::ALL.into_iter().filter(|p| p.searchable() && *p != Page::Devices) {
+        for page in Page::ALL.into_iter().filter(|p| p.searchable() && !matches!(p, Page::Devices | Page::Activity)) {
             let mut empty = app("en-US", Some(&scan));
             empty.page = page;
             empty.query = "no-device-matches-this-query".into();
@@ -382,6 +457,76 @@ mod tests {
         assert!(!labels.iter().any(|l| l == &i18n::text("tree-select")));
         tree.query = "cpu".into();
         screen.render(&mut tree);
+    }
+
+    #[test]
+    fn renders_drive_health_changes_and_monitoring() {
+        let _guard = language_lock();
+        i18n::install(i18n::DEFAULT_LANGUAGE);
+        let scan = scan::scan(None);
+        let mut screen = Screen::new(cpui::Appearance::Dark);
+
+        let mut log = vec![0u8; 512];
+        log[1..3].copy_from_slice(&310u16.to_le_bytes());
+        log[3] = 100;
+        log[4] = 10;
+        let health = Health::parse(&log).expect("valid log");
+        let mut disk = crate::model::Node::new(crate::model::Class::Disk, "disk");
+        disk.description = Some("NVMe disk".into());
+        disk.logicalname = vec!["/dev/nvme7n1".into()];
+        disk.size = Some(1e12);
+        let mut machine = scan.root.clone();
+        machine.children.push(disk);
+        machine.number(0);
+        let custom = Scan { root: machine, smbios: false, count: 1, millis: 1 };
+
+        let mut storage = app("en-US", Some(&custom));
+        storage.page = Page::Storage;
+        storage.health.insert("nvme7".into(), health);
+        assert!(screen.render(&mut storage).iter().any(|l| l == &i18n::text("health-title")));
+        storage.health.clear();
+        assert!(screen.render(&mut storage).iter().any(|l| l == &i18n::text("health-prompt")));
+
+        let mut system = app("en-US", Some(&scan));
+        system.page = Page::System;
+        assert!(screen.render(&mut system).iter().any(|l| l == &i18n::text("changes-empty")));
+        system.baseline = Some(baseline::Baseline { saved: "2026-01-01 10:00".into(), devices: vec!["disk · Old drive".into()] });
+        let labels = screen.render(&mut system);
+        assert!(labels.iter().any(|l| l.contains("Old drive")));
+        system.baseline = Some(baseline::Baseline { saved: "2026-01-01 10:00".into(), devices: baseline::fingerprint(&scan.root) });
+        assert!(screen.render(&mut system).iter().any(|l| l == &i18n::text("changes-none")));
+
+        let mut activity = app("en-US", Some(&scan));
+        activity.page = Page::Activity;
+        assert!(screen.render(&mut activity).iter().any(|l| l == &i18n::text("activity-collecting")));
+        activity.live.processes = vec![
+            crate::monitor::Process { pid: 1, name: "editor".into(), cpu: 0.2, memory: 4e8 },
+            crate::monitor::Process { pid: 2, name: "editor".into(), cpu: 0.1, memory: 1e8 },
+        ];
+        let labels = screen.render(&mut activity);
+        assert!(labels.iter().any(|l| l == "editor"));
+        assert!(labels.iter().any(|l| l == &i18n::text("activity-top-cpu")));
+
+        let mut sensors = app("en-US", Some(&scan));
+        sensors.page = Page::Sensors;
+        sensors.live.chips = vec![crate::monitor::Chip {
+            id: "hwmon9".into(),
+            name: "k10temp".into(),
+            kind: crate::monitor::ChipKind::Processor,
+            device: None,
+            readings: vec![crate::monitor::Reading {
+                key: "hwmon9/temp1".into(),
+                label: "Tctl".into(),
+                kind: crate::monitor::Kind::Temperature,
+                value: 55.0,
+                limit: None,
+            }],
+        }];
+        sensors.live.batteries =
+            vec![crate::monitor::Battery { name: "BAT0".into(), percent: Some(42.0), system: true, ..Default::default() }];
+        let labels = screen.render(&mut sensors);
+        assert!(labels.iter().any(|l| l == "Tctl"));
+        assert!(labels.iter().any(|l| l == &i18n::text("sensors-batteries")));
     }
 
     #[test]
