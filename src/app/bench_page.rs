@@ -4,6 +4,7 @@ use cpui::{IconName, Ui, t};
 
 use super::HwApp;
 use super::cards::section_title;
+use super::layout::Responsive;
 use super::theme;
 use super::widgets::{bar, icon_chip};
 use crate::bench::{self, Event, Run, Test, Unit};
@@ -114,7 +115,7 @@ impl HwApp {
 
         let previous = if running { self.bench.history.last() } else { self.bench.history.iter().rev().nth(1) };
         let latest = if running || !self.bench.scores.is_empty() { None } else { self.bench.history.last() };
-        ui.grid(420).w_fill().gap(16).children(|ui| {
+        ui.fit_grid(420.0).w_fill().gap(16).children(|ui| {
             for test in Test::ALL {
                 let score =
                     self.bench.scores.iter().find(|(t, _)| *t == test).map(|(_, s)| *s).or_else(|| latest.and_then(|r| r.score(test)));

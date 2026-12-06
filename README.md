@@ -38,8 +38,8 @@ about 300 ms.
 | ![Command palette](docs/screenshots/palette.png) | ![Alerts and pinned sensors](docs/screenshots/alerts.png) |
 | **Benchmark** | **Settings** |
 | ![Benchmark](docs/screenshots/benchmark.png) | ![Settings](docs/screenshots/settings.png) |
-| **Compare with another computer** | |
-| ![Compare with another computer](docs/screenshots/compare.png) | |
+| **Compare with another computer** | **Narrow window** |
+| ![Compare with another computer](docs/screenshots/compare.png) | ![Narrow window](docs/screenshots/narrow.png) |
 
 ## Features
 
@@ -95,6 +95,9 @@ about 300 ms.
   whole machine from the menu.
 - A settings sheet for language, appearance, detail level, refresh rate (real time, balanced or power saver),
   alerts and a compact sidebar. Sampling slows down while the window is in the background.
+- A layout that adapts to the window, down to 640 × 480: the sidebar turns into icons below 1100 pixels
+  (the toggle still opens it when you need the labels), header buttons collapse to icons, grids drop to
+  fewer columns, and the device tree, graph and USB map stack above their details instead of beside them.
 - Light, dark and system appearance, and six languages, all remembered between sessions.
 
 ## Windows and macOS

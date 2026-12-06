@@ -190,7 +190,8 @@ impl HwApp {
             if ui.key_pressed(Key::Enter) {
                 chosen = Some(results[self.palette_index].target);
             }
-            ui.column().w(520).gap(2).children(|ui| {
+            let width = (ui.window_size().0 - 80.0).clamp(260.0, 520.0);
+            ui.column().w(width).gap(2).children(|ui| {
                 for (i, entry) in results.iter().enumerate() {
                     let active = i == self.palette_index;
                     let (_, response) = ui

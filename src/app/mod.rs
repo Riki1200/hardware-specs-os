@@ -8,6 +8,7 @@ mod export;
 mod flags;
 mod graph;
 mod insights;
+mod layout;
 mod monitoring;
 mod overview;
 mod page;
@@ -51,7 +52,7 @@ pub fn run() -> ExitCode {
     i18n::install(&settings.language);
     let (light, dark) = theme::themes();
     let mut options =
-        Options::new(i18n::text("app-title")).size(1320, 880).min_size(960, 640).themes(light, dark).appearance(settings.appearance);
+        Options::new(i18n::text("app-title")).size(1320, 880).min_size(640, 480).themes(light, dark).appearance(settings.appearance);
     if let Ok(icon) = cpui::Bitmap::from_png(ICON) {
         options = options.icon(icon);
     }
@@ -74,6 +75,7 @@ struct HwApp {
     live: Live,
     last_sample: Duration,
     sampling: bool,
+    sidebar_peek: bool,
     selected: Option<usize>,
     query: String,
     show_bridges: bool,
@@ -115,6 +117,7 @@ impl HwApp {
             live: Live::new(),
             last_sample: Duration::ZERO,
             sampling: true,
+            sidebar_peek: false,
             selected: None,
             query: String::new(),
             show_bridges: false,
@@ -375,15 +378,18 @@ impl HwApp {
 
     fn header(&mut self, ui: &mut Ui<'_>, scan: Option<&Scan>) {
         let page = self.page;
-        ui.row().w_fill().gap(16).items_center().children(|ui| {
-            icon_chip(ui, page.icon(), page.color(), 24.0);
+        let narrow = layout::narrow_window(ui);
+        ui.row().w_fill().gap(if narrow { 8 } else { 16 }).items_center().children(|ui| {
+            if !narrow {
+                icon_chip(ui, page.icon(), page.color(), 24.0);
+            }
             ui.column().w_fill().gap(2).children(|ui| {
-                ui.title(t!(page.id()));
+                ui.title(t!(page.id())).truncate().w_fill();
                 let subtitle = match page {
                     Page::Overview => format!("{} · {}", self.live.os, self.live.kernel),
                     _ => i18n::text(&format!("{}.subtitle", page.id())),
                 };
-                ui.text(subtitle).muted();
+                ui.text(subtitle).muted().truncate().w_fill();
             });
             if self.busy() {
                 ui.spinner();
@@ -394,12 +400,14 @@ impl HwApp {
             }
             self.alerts_button(ui, scan);
             let refresh = ui.button(t!("action-rescan")).icon(IconName::Refresh).outline().disabled(self.busy());
+            let refresh = if narrow { refresh.icon_only() } else { refresh };
             if refresh.tooltip(t!("action-rescan.tooltip")).clicked() {
                 self.start_scan(ui, false);
             }
             if let Some(scan) = scan {
                 if !scan.smbios && crate::platform::privileged_reads() {
                     let read = ui.button(t!("action-smbios")).icon(IconName::Key).primary().disabled(self.busy());
+                    let read = if narrow { read.icon_only() } else { read };
                     if read.tooltip(t!("action-smbios.tooltip")).clicked() {
                         self.start_scan(ui, true);
                     }
@@ -420,7 +428,8 @@ impl HwApp {
         let trigger = button.tooltip(t!("alerts-title")).response();
         let mut opened = None;
         ui.popover(&trigger).children(|ui| {
-            ui.column().w(420).gap(8).children(|ui| {
+            let width = (ui.window_size().0 - 48.0).clamp(240.0, 420.0);
+            ui.column().w(width).gap(8).children(|ui| {
                 ui.text(t!("alerts-title")).font_semibold();
                 opened = self.alert_list(ui, 8);
             });
@@ -551,8 +560,9 @@ impl App for HwApp {
         ui.row().fill().children(|ui| {
             self.sidebar(ui, scan.as_ref());
             ui.container(Style::default().w(1).h_fill().bg(border));
+            let (padding_x, padding_y, gap) = if layout::narrow_window(ui) { (16, 16, 16) } else { (36, 28, 24) };
             ui.scroll().fill().children(|ui| {
-                ui.column().w_fill().px(36).py(28).gap(24).children(|ui| {
+                ui.column().w_fill().px(padding_x).py(padding_y).gap(gap).children(|ui| {
                     self.header(ui, scan.as_ref());
                     self.body(ui, scan.as_ref());
                 });
@@ -674,6 +684,37 @@ mod tests {
             assert!(expert_labels.iter().any(|l| l == &i18n::text("flags-family-other")));
         }
         cards::set_expert(false);
+    }
+
+    #[test]
+    fn fits_every_page_in_a_narrow_window() {
+        let _guard = language_lock();
+        i18n::install("es-ES");
+        let scan = scan::scan(None);
+        let (_, dark) = theme::themes();
+        let width = 640.0;
+        for page in Page::ALL {
+            let mut target = cpui::Offscreen::new(width, 900.0, 1.0).expect("offscreen target");
+            let mut ctx = cpui::Context::new(cpui::Theme { motion: 0.0, ..dark });
+            let mut narrow = app("es-ES", Some(&scan));
+            narrow.page = page;
+            for _ in 0..3 {
+                ctx.frame(&mut target, &mut narrow);
+            }
+            let tree = ctx.accessibility();
+            let placed = tree.nodes.iter().filter(|(_, node)| node.bounds().is_some_and(|b| b.x1 > b.x0)).count();
+            assert!(placed > 10, "{page:?}: only {placed} nodes have bounds");
+            let overflow: Vec<String> = tree
+                .nodes
+                .iter()
+                .filter_map(|(_, node)| {
+                    let bounds = node.bounds()?;
+                    (bounds.x1 > f64::from(width) + 1.0).then(|| format!("{:?} {:?} x1={}", node.role(), node.label(), bounds.x1))
+                })
+                .collect();
+            assert!(overflow.is_empty(), "{page:?} overflows: {overflow:?}");
+        }
+        i18n::install(i18n::DEFAULT_LANGUAGE);
     }
 
     #[test]
@@ -838,28 +879,46 @@ mod tests {
         assert_eq!(icon.size(), (256, 256));
     }
 
+    struct Opening {
+        app: HwApp,
+        dialog: Option<&'static str>,
+    }
+
+    impl App for Opening {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            if let Some(dialog) = self.dialog.take() {
+                ui.open_dialog(dialog);
+            }
+            self.app.ui(ui);
+        }
+    }
+
     #[test]
     #[ignore]
     fn capture_screenshots() {
         let _guard = language_lock();
         let dir = std::env::var("SCREENSHOT_DIR").expect("SCREENSHOT_DIR");
         let scan = scan::scan(None);
-        let mut app = app("en", Some(&scan));
+        let mut app = app("en-US", Some(&scan));
         for _ in 0..40 {
             app.live.sample();
             std::thread::sleep(Duration::from_millis(400));
         }
+        let dark = cpui::Appearance::Dark;
         let shots = [
-            ("overview", "en", cpui::Appearance::Dark, Page::Overview, 1320.0, 880.0),
-            ("overview-es", "es", cpui::Appearance::Dark, Page::Overview, 1320.0, 880.0),
-            ("overview-light", "en", cpui::Appearance::Light, Page::Overview, 1320.0, 880.0),
-            ("processor", "en", cpui::Appearance::Dark, Page::Processor, 1320.0, 880.0),
-            ("processor-full", "en", cpui::Appearance::Dark, Page::Processor, 1500.0, 4200.0),
-            ("storage", "en", cpui::Appearance::Dark, Page::Storage, 1320.0, 880.0),
-            ("graphics", "en", cpui::Appearance::Dark, Page::Graphics, 1320.0, 880.0),
-            ("devices", "en", cpui::Appearance::Dark, Page::Devices, 1320.0, 880.0),
+            ("overview", "en-US", dark, Page::Overview, (1320.0, 880.0), None),
+            ("overview-es", "es-ES", dark, Page::Overview, (1320.0, 880.0), None),
+            ("overview-light", "en-US", cpui::Appearance::Light, Page::Overview, (1320.0, 880.0), None),
+            ("processor", "en-US", dark, Page::Processor, (1320.0, 880.0), None),
+            ("processor-full", "en-US", dark, Page::Processor, (1500.0, 4200.0), None),
+            ("storage", "en-US", dark, Page::Storage, (1320.0, 880.0), None),
+            ("graphics", "en-US", dark, Page::Graphics, (1320.0, 880.0), None),
+            ("devices", "en-US", dark, Page::Devices, (1320.0, 880.0), None),
+            ("settings", "en-US", dark, Page::Sensors, (1500.0, 900.0), Some(SETTINGS_DIALOG)),
+            ("narrow", "en-US", dark, Page::Overview, (640.0, 1000.0), None),
+            ("narrow-processor", "en-US", dark, Page::Processor, (640.0, 1000.0), None),
         ];
-        for (name, language, appearance, page, width, height) in shots {
+        for (name, language, appearance, page, (width, height), dialog) in shots {
             i18n::install(language);
             app.settings.language = language.into();
             app.page = page;
@@ -867,9 +926,11 @@ mod tests {
             let theme = if appearance == cpui::Appearance::Light { light } else { dark };
             let mut target = cpui::Offscreen::new(width, height, 1.0).expect("offscreen");
             let mut ctx = cpui::Context::new(cpui::Theme { motion: 0.0, ..theme });
+            let mut opening = Opening { app, dialog };
             for _ in 0..4 {
-                ctx.frame(&mut target, &mut app);
+                ctx.frame(&mut target, &mut opening);
             }
+            app = opening.app;
             let snap = target.snapshot();
             let mut out = format!("P6\n{} {}\n255\n", snap.width, snap.height).into_bytes();
             for px in &snap.pixels {

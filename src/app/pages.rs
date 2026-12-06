@@ -7,6 +7,7 @@ use super::charts::{Breakdown, Slice, breakdown, count, group_header};
 use super::flags::{self, Family};
 use super::graph::{ZOOM_STEP, graph_view};
 use super::insights;
+use super::layout::{self, Responsive};
 use super::page::Page;
 use super::theme::{self, class_icon, filesystem_color};
 use super::widgets::{Segment, Series, Slot, bar, core_bars, core_color, dot, icon_chip, memory_slot, ring, segmented_bar, sparkline};
@@ -57,7 +58,7 @@ impl HwApp {
             });
             core_bars(ui, &live.cores, &live.frequencies_mhz, &live.core_kinds);
         });
-        ui.grid(380).w_fill().gap(16).children(|ui| {
+        ui.fit_grid(380.0).w_fill().gap(16).children(|ui| {
             ui.card().children(|ui| {
                 ui.row().w_fill().items_center().gap(20).children(|ui| {
                     ring(ui, "cpu-total", live.cpu, format!("{:.0}%", live.cpu * 100.0), i18n::text("gauge-total"), theme::CPU);
@@ -87,7 +88,7 @@ impl HwApp {
         if processors.is_empty() && caches.is_empty() {
             empty_state(ui, Page::Processor.icon());
         }
-        ui.grid(440).w_fill().gap(16).children(|ui| {
+        ui.fit_grid(440.0).w_fill().gap(16).children(|ui| {
             for cpu in &processors {
                 ui.key(cpu.idx, |ui| device_card(ui, cpu, false, |_| {}));
             }
@@ -110,7 +111,7 @@ impl HwApp {
         let populated: Vec<&&&Node> = banks.iter().filter(|b| b.size.is_some()).collect();
         let live = &self.live;
 
-        ui.grid(180).w_fill().gap(16).children(|ui| {
+        ui.fit_grid(180.0).w_fill().gap(16).children(|ui| {
             let installed = system.and_then(|m| m.size).unwrap_or(live.memory_total);
             stat_tile(ui, i18n::text("memory-installed"), format::bytes(installed), theme::MEMORY);
             stat_tile(ui, i18n::text("memory-usable"), format::bytes(live.memory_total), theme::MEMORY);
@@ -159,7 +160,7 @@ impl HwApp {
             });
         }
 
-        ui.grid(440).w_fill().gap(16).children(|ui| {
+        ui.fit_grid(440.0).w_fill().gap(16).children(|ui| {
             let slices = [
                 Slice::new(i18n::text("memory-used"), live.memory_used, theme::MEMORY),
                 Slice::new(i18n::text("memory-cache"), live.memory_cache(), theme::CPU),
@@ -217,7 +218,7 @@ impl HwApp {
         let monitors: Vec<&Node> = nodes.into_iter().filter(|n| n.class == Class::Monitor).collect();
         if !gpus.is_empty() {
             group_header(ui, IconName::Cpu, theme::GRAPHICS, t!("graphics-gpus"), gpus.len());
-            ui.grid(440).w_fill().gap(16).children(|ui| {
+            ui.fit_grid(440.0).w_fill().gap(16).children(|ui| {
                 for gpu in &gpus {
                     let slot = gpu.businfo.as_deref().and_then(|b| b.strip_prefix("pci@")).unwrap_or_default();
                     let stats = self.live.gpus.iter().find(|g| g.slot == slot);
@@ -245,7 +246,7 @@ impl HwApp {
             let mut wants_health = false;
             for (kind, members) in group_by(disks.iter().copied(), DiskKind::of) {
                 group_header(ui, kind.icon(), theme::STORAGE, i18n::text(kind.id()), members.len());
-                ui.grid(520).w_fill().gap(16).children(|ui| {
+                ui.fit_grid(520.0).w_fill().gap(16).children(|ui| {
                     for disk in members {
                         let controller = find_parent(&scan.root, disk.idx).filter(|p| p.class == Class::Storage);
                         wants_health |= ui.key(disk.idx, |ui| self.disk_card(ui, disk, controller));
@@ -279,7 +280,7 @@ impl HwApp {
             Slice::new(i18n::text("storage-used"), used, theme::STORAGE),
             Slice::new(i18n::text("storage-free"), (size - used).max(0.0), theme::INTERCONNECT),
         ];
-        ui.grid(440).w_fill().gap(16).children(|ui| {
+        ui.fit_grid(440.0).w_fill().gap(16).children(|ui| {
             breakdown(
                 ui,
                 Breakdown {
@@ -423,7 +424,7 @@ impl HwApp {
             .iter()
             .filter_map(|a| a.logicalname.iter().find_map(|name| self.live.traffic.get(name)))
             .fold((0.0, 0.0), |(d, u), t| (d + t.rx_rate, u + t.tx_rate));
-        ui.grid(180).w_fill().gap(16).children(|ui| {
+        ui.fit_grid(180.0).w_fill().gap(16).children(|ui| {
             stat_tile(ui, i18n::text("net-adapters"), adapters.len().to_string(), theme::NETWORK);
             stat_tile(ui, i18n::text("net-connected"), format!("{connected} / {}", adapters.len()), theme::NETWORK);
             stat_tile(ui, i18n::text("net-addresses"), addresses.to_string(), theme::NETWORK);
@@ -437,7 +438,7 @@ impl HwApp {
     }
 
     fn adapter_grid(&self, ui: &mut Ui<'_>, adapters: &[&Node]) {
-        ui.grid(460).w_fill().gap(16).children(|ui| {
+        ui.fit_grid(460.0).w_fill().gap(16).children(|ui| {
             for adapter in adapters {
                 let traffic = adapter.logicalname.iter().find_map(|name| self.live.traffic.get(name));
                 ui.key(adapter.idx, |ui| {
@@ -467,28 +468,43 @@ impl HwApp {
     pub(super) fn devices(&mut self, ui: &mut Ui<'_>, scan: &Scan) {
         self.devices_toolbar(ui, scan);
         let height = (ui.window_size().1 - DEVICES_CHROME).max(MIN_PANEL_HEIGHT);
-        ui.row().w_fill().gap(20).items_start().children(|ui| match self.settings.device_view {
+        let wide = ui.side_by_side();
+        let (panel_height, detail_width, tree_width) = if wide {
+            (height, Sizing::from(DETAIL_WIDTH), Sizing::from(TREE_WIDTH))
+        } else {
+            (MIN_PANEL_HEIGHT, Sizing::FILL, Sizing::FILL)
+        };
+        let style = if wide { Style::row().items_start() } else { Style::column() };
+        ui.container(style.w_fill().gap(20)).children(|ui| match self.settings.device_view {
             DeviceView::Graph => {
                 ui.column().w_fill().children(|ui| {
-                    graph_view(ui, &scan.root, &mut self.graph, &mut self.selected, &self.query, self.show_bridges, height);
+                    graph_view(ui, &scan.root, &mut self.graph, &mut self.selected, &self.query, self.show_bridges, panel_height);
                 });
-                self.detail_panel(ui, scan, Sizing::from(DETAIL_WIDTH), height);
+                self.detail_panel(ui, scan, detail_width, panel_height);
             }
             DeviceView::Categories => {
-                ui.scroll().w_fill().h(height).children(|ui| {
-                    ui.column().w_fill().gap(16).pr(10).children(|ui| self.device_categories(ui, scan));
-                });
-                self.detail_panel(ui, scan, Sizing::from(DETAIL_WIDTH), height);
+                if wide {
+                    ui.scroll().w_fill().h(height).children(|ui| {
+                        ui.column().w_fill().gap(16).pr(10).children(|ui| self.device_categories(ui, scan));
+                    });
+                    self.detail_panel(ui, scan, detail_width, height);
+                } else {
+                    if self.selected.is_some() {
+                        self.detail_panel(ui, scan, detail_width, panel_height);
+                    }
+                    ui.column().w_fill().gap(16).children(|ui| self.device_categories(ui, scan));
+                }
             }
             DeviceView::Tree => {
-                self.device_tree(ui, scan, height);
-                self.detail_panel(ui, scan, Sizing::FILL, height);
+                self.device_tree(ui, scan, tree_width, panel_height);
+                self.detail_panel(ui, scan, Sizing::FILL, panel_height);
             }
         });
     }
 
     fn devices_toolbar(&mut self, ui: &mut Ui<'_>, scan: &Scan) {
-        ui.row().w_fill().gap(12).items_center().children(|ui| {
+        let narrow = layout::narrow_window(ui);
+        ui.container(Style::row().flex_wrap().w_fill().gap(12).items_center()).children(|ui| {
             let mut view = Some(self.settings.device_view);
             let changed = ui.toggle_group(&mut view).children(|group| {
                 group.item(DeviceView::Tree, t!("view-tree")).icon(IconName::ListTree);
@@ -503,8 +519,10 @@ impl HwApp {
             if self.settings.device_view != DeviceView::Graph {
                 return;
             }
-            ui.spacer();
-            ui.text(t!("graph-hint")).text_sm().muted();
+            if !narrow {
+                ui.spacer();
+                ui.text(t!("graph-hint")).text_sm().muted();
+            }
             let zoom = self.graph.zoom();
             if ui.button(t!("graph-zoom-out")).icon(IconName::ZoomOut).outline().icon_only().tooltip(t!("graph-zoom-out")).clicked() {
                 self.graph.zoom_by(1.0 / ZOOM_STEP);
@@ -544,11 +562,11 @@ impl HwApp {
         });
     }
 
-    fn device_tree(&mut self, ui: &mut Ui<'_>, scan: &Scan, height: f32) {
+    fn device_tree(&mut self, ui: &mut Ui<'_>, scan: &Scan, width: Sizing, height: f32) {
         let t = ui.theme();
         let query = self.query.trim().to_string();
         let show_bridges = self.show_bridges;
-        let panel = Style::column().w(TREE_WIDTH).h(height).p(8).rounded(t.radius_lg).bg(t.surface).border(1, t.border);
+        let panel = Style::column().w(width).h(height).p(8).rounded(t.radius_lg).bg(t.surface).border(1, t.border);
         ui.container(panel).children(|ui| {
             ui.scroll().fill().children(|ui| {
                 ui.tree(&mut self.selected).children(|tree| {
@@ -688,7 +706,7 @@ fn flag_groups(ui: &mut Ui<'_>, cpu: &Node, query: &str) -> bool {
     let total: usize = groups.iter().map(|(_, m)| m.len()).sum();
     let slices: Vec<Slice> = groups.iter().map(|(g, m)| Slice::new(i18n::text(g.id()), m.len() as f64, g.color())).collect();
     section_title(ui, t!("flags-title"));
-    ui.grid(420).w_fill().gap(16).children(|ui| {
+    ui.fit_grid(420.0).w_fill().gap(16).children(|ui| {
         essentials(ui, &names);
         breakdown(
             ui,
@@ -706,7 +724,7 @@ fn flag_groups(ui: &mut Ui<'_>, cpu: &Node, query: &str) -> bool {
     });
     ui.card().children(|ui| {
         if !expert {
-            ui.grid(330).w_fill().gap(10).children(|ui| {
+            ui.fit_grid(330.0).w_fill().gap(10).children(|ui| {
                 for (group, members) in &groups {
                     ui.row().w_fill().gap(10).items_start().p(10).rounded(8).bg(group.color().alpha(0.06)).children(|ui| {
                         icon_chip(ui, group.icon(), group.color(), 14.0);
@@ -805,7 +823,7 @@ fn essentials(ui: &mut Ui<'_>, names: &[&str]) {
                 });
             });
         }
-        ui.grid(200).w_fill().gap(8).children(|ui| {
+        ui.fit_grid(200.0).w_fill().gap(8).children(|ui| {
             for feature in flags::essentials(names) {
                 let color = if feature.present { theme::STORAGE } else { ui.theme().muted_foreground };
                 ui.row().w_fill().gap(8).items_start().px(10).py(8).rounded(8).bg(color.alpha(0.1)).children(|ui| {
@@ -899,7 +917,10 @@ fn usage_row(ui: &mut Ui<'_>, name: &str, used: f64, total: f64, color: cpui::Co
 }
 
 fn tree_label(node: &Node) -> String {
-    node.product.clone().unwrap_or_else(|| node.description.as_deref().map(i18n::description).unwrap_or_else(|| node.id.clone()))
+    match node.product {
+        Some(_) => node.display_name(),
+        None => node.description.as_deref().map(i18n::description).unwrap_or_else(|| node.id.clone()),
+    }
 }
 
 fn tree_node(tree: &mut TreeUi<'_, '_, usize>, node: &Node, depth: usize, show_bridges: bool) {

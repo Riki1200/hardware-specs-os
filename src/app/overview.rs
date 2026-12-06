@@ -4,6 +4,7 @@ use super::HwApp;
 use super::cards::{section_title, temperature_color};
 use super::categories::{Category, group_by};
 use super::charts::{Breakdown, breakdown, count};
+use super::layout::Responsive;
 use super::page::Page;
 use super::sections::{bus_slices, category_slices, listed};
 use super::theme;
@@ -48,7 +49,7 @@ impl HwApp {
         let tiles = self.tiles(&nodes);
         let mut target = None;
         let t = ui.theme();
-        ui.grid(300).w_fill().gap(16).children(|ui| {
+        ui.fit_grid(300.0).w_fill().gap(16).children(|ui| {
             for tile in tiles {
                 let color = tile.page.color();
                 let (_, response) = ui
@@ -94,7 +95,7 @@ impl HwApp {
         let total = nodes.len().to_string();
         section_title(ui, t!("overview-composition"));
         let mut picked = None;
-        ui.grid(440).w_fill().gap(16).children(|ui| {
+        ui.fit_grid(440.0).w_fill().gap(16).children(|ui| {
             picked = breakdown(
                 ui,
                 Breakdown {
@@ -174,7 +175,7 @@ impl HwApp {
 
     fn gauges(&self, ui: &mut Ui<'_>, cpu_name: Option<String>, gpu_name: Option<String>) {
         let live = &self.live;
-        ui.grid(170).w_fill().gap(16).children(|ui| {
+        ui.fit_grid(170.0).w_fill().gap(16).children(|ui| {
             let gauge = |ui: &mut Ui<'_>, draw: &dyn Fn(&mut Ui<'_>), caption: String| {
                 ui.card().items_center().children(|ui| {
                     draw(ui);
@@ -239,7 +240,7 @@ impl HwApp {
 
     fn history(&self, ui: &mut Ui<'_>) {
         let live = &self.live;
-        ui.grid(340).w_fill().gap(16).children(|ui| {
+        ui.fit_grid(340.0).w_fill().gap(16).children(|ui| {
             ui.card().children(|ui| {
                 ui.row().w_fill().justify_between().children(|ui| {
                     ui.heading(t!("chart-cpu"));

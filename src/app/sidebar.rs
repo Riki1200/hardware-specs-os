@@ -1,6 +1,7 @@
 use cpui::{Appearance, IconName, Style, Ui, t};
 
 use super::HwApp;
+use super::layout;
 use super::page::Page;
 use super::widgets::icon_chip;
 use crate::i18n::{self, LANGUAGES};
@@ -14,10 +15,16 @@ pub const SETTINGS_DIALOG: &str = "settings";
 
 impl HwApp {
     pub(super) fn sidebar(&mut self, ui: &mut Ui<'_>, scan: Option<&Scan>) {
-        if self.settings.compact_sidebar {
+        let forced = layout::compact_window(ui);
+        let compact = if forced { !self.sidebar_peek } else { self.settings.compact_sidebar };
+        if compact {
             self.compact_sidebar(ui);
         } else {
+            let before = self.page;
             self.full_sidebar(ui, scan);
+            if forced && self.page != before {
+                self.sidebar_peek = false;
+            }
         }
         self.settings_sheet(ui);
     }
@@ -105,6 +112,10 @@ impl HwApp {
     }
 
     pub(super) fn toggle_sidebar(&mut self, ui: &mut Ui<'_>) {
+        if layout::compact_window(ui) {
+            self.sidebar_peek = !self.sidebar_peek;
+            return;
+        }
         self.settings.compact_sidebar = !self.settings.compact_sidebar;
         self.save_settings(ui);
     }

@@ -1,7 +1,8 @@
 use std::cell::Cell;
 
-use cpui::{Color, Element, IconName, Ui, t};
+use cpui::{Color, Element, IconName, Sizing, Style, Ui, t};
 
+use super::layout::Responsive;
 use super::security::{self, Status};
 use super::theme::{self, class_color, class_icon};
 use super::widgets::icon_chip;
@@ -11,6 +12,7 @@ use crate::model::{Class, Node, Units};
 
 const CARD_MIN_WIDTH: f32 = 440.0;
 const LABEL_WIDTH: f32 = 170.0;
+const STACK_BELOW: f32 = 380.0;
 
 thread_local! {
     static EXPERT: Cell<bool> = const { Cell::new(false) };
@@ -55,7 +57,7 @@ pub fn device_grid(ui: &mut Ui<'_>, nodes: &[&Node], icon: IconName) {
         empty_state(ui, icon);
         return;
     }
-    ui.grid(CARD_MIN_WIDTH).w_fill().gap(16).children(|ui| {
+    ui.fit_grid(CARD_MIN_WIDTH).w_fill().gap(16).children(|ui| {
         for node in nodes {
             ui.key(node.idx, |ui| device_card(ui, node, false, |_| {}));
         }
@@ -127,7 +129,7 @@ fn highlights(ui: &mut Ui<'_>, node: &Node, color: Color) {
     if items.is_empty() {
         return;
     }
-    ui.grid(110).w_fill().gap(10).children(|ui| {
+    ui.fit_grid(110.0).w_fill().gap(10).children(|ui| {
         for (label, value) in items {
             ui.column().w_fill().p(10).gap(2).rounded(8).bg(color.alpha(0.08)).children(|ui| {
                 ui.text(label).text_sm().muted();
@@ -239,13 +241,16 @@ fn property_rows(ui: &mut Ui<'_>, rows: &[Row]) {
         return;
     }
     let muted = ui.theme().muted_foreground;
+    let stacked = ui.available_width() < STACK_BELOW;
+    let style = if stacked { Style::column().gap(2) } else { Style::row().gap(12).items_start() };
+    let label_width = if stacked { Sizing::FILL } else { Sizing::from(LABEL_WIDTH) };
     ui.column().w_fill().gap(0).children(|ui| {
         for (i, row) in rows.iter().enumerate() {
             if i > 0 {
                 ui.separator();
             }
-            ui.row().w_fill().gap(12).py(7).items_start().children(|ui| {
-                ui.row().w(LABEL_WIDTH).gap(5).items_center().children(|ui| {
+            ui.container(style.w_fill().py(7)).children(|ui| {
+                ui.row().w(label_width).gap(5).items_center().children(|ui| {
                     ui.text(&row.label).text_sm().muted();
                     if let Some(help) = &row.help {
                         ui.icon(IconName::Info).size(12).text_color(muted.alpha(0.7)).tooltip(help);
@@ -348,7 +353,7 @@ pub fn mini_stats(ui: &mut Ui<'_>, items: Vec<(String, String)>, color: Color) {
     if items.is_empty() {
         return;
     }
-    ui.grid(120).w_fill().gap(8).children(|ui| {
+    ui.fit_grid(140.0).w_fill().gap(8).children(|ui| {
         for (label, value) in items {
             ui.column().w_fill().p(10).gap(2).rounded(8).bg(color.alpha(0.08)).children(|ui| {
                 ui.text(label).text_sm().muted().truncate();

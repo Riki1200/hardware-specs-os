@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 
-use cpui::{CursorIcon, FileDialog, IconName, Ui, t};
+use cpui::{CursorIcon, FileDialog, IconName, Sizing, Style, Ui, t};
 
 use super::HwApp;
 use super::baseline::{compare, fingerprint};
@@ -9,6 +9,7 @@ use super::categories::{AudioKind, Bus, Category, Peripheral, buses, group_by};
 use super::charts::{Breakdown, Slice, breakdown, count, group_header};
 use super::graph::graph_view;
 use super::insights;
+use super::layout::Responsive;
 use super::page::Page;
 use super::theme::{self, class_icon};
 use super::widgets::icon_chip;
@@ -67,7 +68,7 @@ impl HwApp {
         }
         let jacks: usize = nodes.iter().map(|n| n.children.iter().filter(|c| c.is_audio_jack()).count()).sum();
         let groups = group_by(nodes.iter().copied(), AudioKind::of);
-        ui.grid(180).w_fill().gap(16).children(|ui| {
+        ui.fit_grid(180.0).w_fill().gap(16).children(|ui| {
             stat_tile(ui, i18n::text("audio-controllers"), nodes.len().to_string(), theme::AUDIO);
             stat_tile(ui, i18n::text("audio-jacks"), jacks.to_string(), theme::AUDIO);
             for (kind, members) in &groups {
@@ -92,7 +93,7 @@ impl HwApp {
         let included: Vec<usize> = nodes.iter().map(|n| n.idx).collect();
         let connections = bus_slices(&scan.root, &|n| included.contains(&n.idx));
         let total = nodes.len().to_string();
-        ui.grid(CHART_MIN_WIDTH).w_fill().gap(16).children(|ui| {
+        ui.fit_grid(CHART_MIN_WIDTH).w_fill().gap(16).children(|ui| {
             breakdown(
                 ui,
                 Breakdown {
@@ -136,16 +137,17 @@ impl HwApp {
         }
         group_header(ui, IconName::Usb, theme::PERIPHERAL, t!("usb-map"), usb_devices(&tree));
         ui.text(t!("usb-map.description")).text_sm().muted();
-        ui.row().w_fill().gap(20).items_start().children(|ui| {
+        let wide = ui.side_by_side();
+        let style = if wide { Style::row().items_start() } else { Style::column() };
+        let detail = if wide { Sizing::from(DETAIL_WIDTH) } else { Sizing::FILL };
+        ui.container(style.w_fill().gap(20)).children(|ui| {
             ui.column().w_fill().children(|ui| {
                 graph_view(ui, &tree, &mut self.usb_graph, &mut self.selected, "", true, USB_MAP_HEIGHT);
             });
-            ui.column().w(DETAIL_WIDTH).gap(16).children(|ui| {
-                match self.selected.and_then(|i| tree.find(i)).filter(|n| n.idx != tree.idx) {
-                    Some(node) => device_card(ui, node, true, |_| {}),
-                    None => {
-                        ui.empty(t!("usb-select")).icon(IconName::Usb).description(t!("usb-select.description"));
-                    }
+            ui.column().w(detail).gap(16).children(|ui| match self.selected.and_then(|i| tree.find(i)).filter(|n| n.idx != tree.idx) {
+                Some(node) => device_card(ui, node, true, |_| {}),
+                None => {
+                    ui.empty(t!("usb-select")).icon(IconName::Usb).description(t!("usb-select.description"));
                 }
             });
         });
@@ -272,7 +274,7 @@ impl HwApp {
         let bus_of: HashMap<usize, Bus> = buses(&scan.root).into_iter().map(|(n, b)| (n.idx, b)).collect();
         let total = nodes.len().to_string();
         let mut picked = None;
-        ui.grid(CHART_MIN_WIDTH).w_fill().gap(16).children(|ui| {
+        ui.fit_grid(CHART_MIN_WIDTH).w_fill().gap(16).children(|ui| {
             picked = breakdown(
                 ui,
                 Breakdown {
@@ -323,7 +325,7 @@ impl HwApp {
 
         let mut clicked = None;
         let selected = self.selected;
-        ui.grid(GROUP_MIN_WIDTH).w_fill().gap(16).children(|ui| {
+        ui.fit_grid(GROUP_MIN_WIDTH).w_fill().gap(16).children(|ui| {
             for (category, members) in &groups {
                 if self.category_filter.is_some_and(|c| c != *category) {
                     continue;
@@ -387,7 +389,7 @@ pub fn open_compare_dialog(ui: &mut Ui<'_>) {
 }
 
 fn difference_lists(ui: &mut Ui<'_>, lists: [(&str, &Vec<String>); 2]) {
-    ui.grid(380).w_fill().gap(12).children(|ui| {
+    ui.fit_grid(380.0).w_fill().gap(12).children(|ui| {
         for ((key, items), (icon, color)) in
             lists.into_iter().zip([(IconName::PlusCircle, theme::COOL), (IconName::MinusCircle, theme::HOT)])
         {

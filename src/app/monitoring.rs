@@ -5,6 +5,7 @@ use cpui::{Color, IconName, Ui, t};
 use super::HwApp;
 use super::cards::{empty_state, section_title, stat_tile, temperature_color};
 use super::charts::{Breakdown, Slice, breakdown, group_header};
+use super::layout::Responsive;
 use super::page::Page;
 use super::theme;
 use super::widgets::{Series, bar, dot, icon_chip, ring, sparkline};
@@ -146,7 +147,7 @@ impl HwApp {
         let hottest = all.iter().filter(|r| r.kind == Kind::Temperature).max_by(|a, b| a.value.total_cmp(&b.value));
         let fans: Vec<&&Reading> = all.iter().filter(|r| r.kind == Kind::Fan).collect();
         let power: f64 = all.iter().filter(|r| r.kind == Kind::Power).map(|r| r.value).sum();
-        ui.grid(200).w_fill().gap(16).children(|ui| {
+        ui.fit_grid(200.0).w_fill().gap(16).children(|ui| {
             if let Some(hot) = hottest {
                 let color = reading_color(hot, theme::HOT);
                 stat_tile(ui, t!("sensors-hottest", label = hot.label.as_str()).to_string(), reading_value(hot), color);
@@ -181,7 +182,7 @@ impl HwApp {
 
         if !batteries.is_empty() {
             group_header(ui, IconName::Battery, theme::POWER, t!("sensors-batteries"), batteries.len());
-            ui.grid(460).w_fill().gap(16).children(|ui| {
+            ui.fit_grid(460.0).w_fill().gap(16).children(|ui| {
                 for battery in batteries {
                     ui.key(("battery", battery.name.as_str()), |ui| battery_card(ui, battery));
                 }
@@ -192,7 +193,7 @@ impl HwApp {
         for (kind, members) in groups {
             let (key, icon, color) = chip_style(kind);
             group_header(ui, icon, color, i18n::text(key), members.len());
-            ui.grid(460).w_fill().gap(16).children(|ui| {
+            ui.fit_grid(460.0).w_fill().gap(16).children(|ui| {
                 for (chip, readings) in members {
                     if let Some(key) = ui.key(("chip", chip.id.as_str()), |ui| self.chip_card(ui, chip, &readings, color, icon)) {
                         *toggled = Some(key);
@@ -269,7 +270,7 @@ impl HwApp {
         }
         section_title(ui, t!("overview-pinned"));
         let mut unpin = None;
-        ui.grid(260).w_fill().gap(16).children(|ui| {
+        ui.fit_grid(260.0).w_fill().gap(16).children(|ui| {
             for key in &self.settings.pinned {
                 let Some((chip, reading)) = find_pinned(&self.live.chips, key) else {
                     continue;
@@ -329,13 +330,13 @@ impl HwApp {
         let memory_slices = top_slices(&apps, |a| a.memory, 0.0, "activity-other-apps");
         let processes: usize = apps.iter().map(|a| a.count).sum();
 
-        ui.grid(200).w_fill().gap(16).children(|ui| {
+        ui.fit_grid(200.0).w_fill().gap(16).children(|ui| {
             stat_tile(ui, i18n::text("activity-processes"), processes.to_string(), theme::CONNECTIVITY);
             stat_tile(ui, i18n::text("activity-apps"), apps.len().to_string(), theme::CONNECTIVITY);
             stat_tile(ui, i18n::text("activity-cpu"), format!("{:.0}%", total_cpu * 100.0), theme::CPU);
             stat_tile(ui, i18n::text("activity-memory"), format::bytes(total_memory), theme::MEMORY);
         });
-        ui.grid(440).w_fill().gap(16).children(|ui| {
+        ui.fit_grid(440.0).w_fill().gap(16).children(|ui| {
             breakdown(
                 ui,
                 Breakdown {
@@ -363,7 +364,7 @@ impl HwApp {
                 },
             );
         });
-        ui.grid(440).w_fill().gap(16).children(|ui| {
+        ui.fit_grid(440.0).w_fill().gap(16).children(|ui| {
             let mut by_cpu: Vec<&AppUsage> = apps.iter().collect();
             by_cpu.sort_by(|a, b| b.cpu.total_cmp(&a.cpu).then_with(|| b.memory.total_cmp(&a.memory)));
             top_list(ui, t!("activity-top-cpu"), IconName::Cpu, theme::CPU, &by_cpu, |a| a.cpu, &|v| format!("{:.1}%", v * 100.0));
@@ -373,7 +374,7 @@ impl HwApp {
 
         if !live.disk_io.is_empty() {
             section_title(ui, t!("activity-disks"));
-            ui.grid(440).w_fill().gap(16).children(|ui| {
+            ui.fit_grid(440.0).w_fill().gap(16).children(|ui| {
                 for io in &live.disk_io {
                     ui.key(("io", io.name.as_str()), |ui| disk_io_card(ui, io));
                 }
