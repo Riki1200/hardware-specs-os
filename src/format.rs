@@ -11,6 +11,14 @@ pub fn bytes(v: f64) -> String {
     if i == 0 { format!("{v:.0} {}", UNITS[i]) } else { format!("{v:.1} {}", UNITS[i]) }
 }
 
+pub fn fraction_bytes(used: f64, total: f64) -> String {
+    let (used, total) = (bytes(used), bytes(total));
+    match (used.rsplit_once(' '), total.rsplit_once(' ')) {
+        (Some((amount, unit)), Some((_, total_unit))) if unit == total_unit => format!("{amount} / {total}"),
+        _ => format!("{used} / {total}"),
+    }
+}
+
 pub fn hertz(v: f64) -> String {
     if v >= 1e9 {
         format!("{:.2} GHz", v / 1e9)
@@ -87,6 +95,10 @@ mod tests {
         assert_eq!(bytes(512.0), "512 B");
         assert_eq!(bytes(1536.0), "1.5 KiB");
         assert_eq!(bytes(16.0 * 1024.0 * 1024.0 * 1024.0), "16.0 GiB");
+        let gib = 1024.0 * 1024.0 * 1024.0;
+        assert_eq!(fraction_bytes(1.4 * gib, 16.0 * gib), "1.4 / 16.0 GiB");
+        assert_eq!(fraction_bytes(15.9 * 1024.0 * 1024.0, 0.5 * gib), "15.9 / 512.0 MiB");
+        assert_eq!(fraction_bytes(900.0 * 1024.0 * 1024.0, 2.0 * gib), "900.0 MiB / 2.0 GiB");
     }
 
     #[test]

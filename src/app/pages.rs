@@ -4,11 +4,12 @@ use super::HwApp;
 use super::cards::{device_card, device_grid, empty_state, mini_stats, section_title, stat_tile, temperature_color};
 use super::categories::{DiskKind, FlagGroup, NetworkKind, group_by};
 use super::charts::{Breakdown, Slice, breakdown, count, group_header};
+use super::flags::{self, Family};
 use super::graph::{ZOOM_STEP, graph_view};
 use super::insights;
 use super::page::Page;
 use super::theme::{self, class_icon, filesystem_color};
-use super::widgets::{Segment, Series, Slot, bar, core_bars, core_color, dot, memory_slot, ring, segmented_bar, sparkline};
+use super::widgets::{Segment, Series, Slot, bar, core_bars, core_color, dot, icon_chip, memory_slot, ring, segmented_bar, sparkline};
 use crate::format;
 use crate::i18n;
 use crate::live::HISTORY;
@@ -22,6 +23,8 @@ const TREE_WIDTH: f32 = 440.0;
 const DETAIL_WIDTH: f32 = 400.0;
 const DEVICES_CHROME: f32 = 250.0;
 const MIN_PANEL_HEIGHT: f32 = 420.0;
+const FAMILY_WIDTH: f32 = 90.0;
+const CACHE_NAME: f32 = 150.0;
 
 impl HwApp {
     pub(super) fn filtered<'a>(&self, scan: &'a Scan, page: Page) -> Vec<&'a Node> {
@@ -79,10 +82,22 @@ impl HwApp {
                 ui.text(text).text_sm().muted();
             });
         });
+        let nodes = self.filtered(scan, Page::Processor);
+        let (caches, processors): (Vec<&Node>, Vec<&Node>) = nodes.into_iter().partition(|n| n.is_cache());
+        if processors.is_empty() && caches.is_empty() {
+            empty_state(ui, Page::Processor.icon());
+        }
+        ui.grid(440).w_fill().gap(16).children(|ui| {
+            for cpu in &processors {
+                ui.key(cpu.idx, |ui| device_card(ui, cpu, false, |_| {}));
+            }
+            if !caches.is_empty() {
+                cache_table(ui, &caches);
+            }
+        });
         if let Some(cpu) = scan.root.flatten().into_iter().find(|n| n.class == Class::Processor && !n.caps.is_empty()) {
             flag_groups(ui, cpu, self.query.trim());
         }
-        device_grid(ui, &self.filtered(scan, Page::Processor), Page::Processor.icon());
     }
 
     pub(super) fn memory(&self, ui: &mut Ui<'_>, scan: &Scan) {
@@ -301,7 +316,7 @@ impl HwApp {
         let mut wants_health = false;
         ui.card().children(|ui| {
             ui.row().w_fill().gap(14).items_center().children(|ui| {
-                super::widgets::icon_chip(ui, class_icon(Class::Disk), theme::STORAGE, 20.0);
+                icon_chip(ui, class_icon(Class::Disk), theme::STORAGE, 20.0);
                 ui.column().w_fill().gap(2).children(|ui| {
                     let title = disk.product.as_deref().or(controller.and_then(|c| c.product.as_deref())).unwrap_or(disk.title());
                     ui.text(title).font_semibold().truncate().w_fill();
@@ -377,7 +392,7 @@ impl HwApp {
                 let muted = ui.theme().muted_foreground;
                 ui.row().w_fill().gap(8).items_center().pl(18).children(|ui| {
                     ui.icon(IconName::FolderOpen).size(13).text_color(muted);
-                    ui.text(mount).text_sm().muted().truncate().w_fill();
+                    ui.text(mount_summary(mount)).text_sm().muted().truncate().w_fill();
                     if let Some(usage) = usage {
                         let free = format::bytes(usage.size - usage.used);
                         ui.text(t!("volume-free", free = free)).text_sm().muted();
@@ -565,7 +580,7 @@ fn gpu_live(ui: &mut Ui<'_>, stats: Option<&Gpu>, chip: Option<&Chip>, history: 
     if let Some(stats) = stats
         && let (Some(used), Some(total)) = (stats.vram_used, stats.vram_total)
     {
-        items.push((i18n::text("gpu-vram"), format!("{} / {}", format::bytes(used), format::bytes(total))));
+        items.push((i18n::text("gpu-vram"), format::fraction_bytes(used, total)));
     }
     if let Some(mhz) = stats.and_then(|s| s.core_mhz) {
         items.push((i18n::text("gpu-core-clock"), format!("{mhz:.0} MHz")));
@@ -647,11 +662,11 @@ fn health_block(ui: &mut Ui<'_>, health: &Health) {
 
 fn flag_groups(ui: &mut Ui<'_>, cpu: &Node, query: &str) {
     let query = query.to_lowercase();
-    let flags = cpu.caps.iter().filter(|(key, description)| {
+    let matching = cpu.caps.iter().filter(|(key, description)| {
         query.is_empty() || key.to_lowercase().contains(&query) || description.to_lowercase().contains(&query)
     });
     let mut groups: Vec<(FlagGroup, Vec<&(String, String)>)> = FlagGroup::ALL.iter().map(|g| (*g, Vec::new())).collect();
-    for flag in flags {
+    for flag in matching {
         let group = FlagGroup::of(&flag.0);
         if let Some((_, members)) = groups.iter_mut().find(|(g, _)| *g == group) {
             members.push(flag);
@@ -661,10 +676,15 @@ fn flag_groups(ui: &mut Ui<'_>, cpu: &Node, query: &str) {
     if groups.is_empty() {
         return;
     }
+    for (_, members) in &mut groups {
+        flags::sort(members);
+    }
+    let names: Vec<&str> = cpu.caps.iter().map(|(key, _)| key.as_str()).collect();
     let total: usize = groups.iter().map(|(_, m)| m.len()).sum();
     let slices: Vec<Slice> = groups.iter().map(|(g, m)| Slice::new(i18n::text(g.id()), m.len() as f64, g.color())).collect();
     section_title(ui, t!("flags-title"));
     ui.grid(420).w_fill().gap(16).children(|ui| {
+        essentials(ui, &names);
         breakdown(
             ui,
             Breakdown {
@@ -678,22 +698,113 @@ fn flag_groups(ui: &mut Ui<'_>, cpu: &Node, query: &str) {
                 interactive: false,
             },
         );
-        for (group, members) in &groups {
-            ui.card().children(|ui| {
+    });
+    ui.card().children(|ui| {
+        for (i, (group, members)) in groups.iter().enumerate() {
+            if i > 0 {
+                ui.separator();
+            }
+            ui.column().w_fill().gap(10).py(4).children(|ui| {
                 ui.row().w_fill().gap(10).items_center().children(|ui| {
-                    super::widgets::icon_chip(ui, group.icon(), group.color(), 14.0);
-                    ui.text(i18n::text(group.id())).font_semibold().w_fill();
+                    icon_chip(ui, group.icon(), group.color(), 14.0);
+                    ui.column().w_fill().gap(1).children(|ui| {
+                        ui.text(i18n::text(group.id())).font_semibold();
+                        ui.text(i18n::text(&format!("{}.description", group.id()))).text_sm().muted();
+                    });
                     ui.badge(members.len().to_string());
                 });
-                ui.text(i18n::text(&format!("{}.description", group.id()))).text_sm().muted();
-                ui.flow().w_fill().gap(6).children(|ui| {
-                    for (key, description) in members {
-                        let badge = ui.badge(key);
-                        if !description.is_empty() && description != key {
-                            badge.tooltip(description);
+                if *group == FlagGroup::Vector {
+                    for family in Family::ALL {
+                        let family_members: Vec<&&(String, String)> = members.iter().filter(|(k, _)| Family::of(k) == family).collect();
+                        if family_members.is_empty() {
+                            continue;
                         }
+                        ui.row().w_fill().gap(12).items_start().children(|ui| {
+                            ui.text(i18n::text(family.id())).text_sm().font_medium().text_color(group.color()).w(FAMILY_WIDTH);
+                            ui.flow().w_fill().gap(6).children(|ui| {
+                                for flag in family_members {
+                                    flag_badge(ui, flag, family);
+                                }
+                            });
+                        });
                     }
+                } else {
+                    ui.flow().w_fill().gap(6).children(|ui| {
+                        for flag in members {
+                            flag_badge(ui, flag, Family::of(&flag.0));
+                        }
+                    });
+                }
+            });
+        }
+    });
+}
+
+fn mount_summary(mounts: &str) -> String {
+    let list: Vec<&str> = mounts.split(", ").filter(|m| !m.is_empty()).collect();
+    match list.iter().min_by_key(|m| (m.len(), **m)) {
+        Some(main) if list.len() > 1 => format!("{main}  +{}", list.len() - 1),
+        Some(main) => (*main).to_string(),
+        None => String::new(),
+    }
+}
+
+fn flag_badge(ui: &mut Ui<'_>, (key, description): &(String, String), family: Family) {
+    let tooltip = if description.is_empty() || description == key { key.clone() } else { format!("{key} — {description}") };
+    ui.badge(flags::label(key, family)).tooltip(tooltip);
+}
+
+fn essentials(ui: &mut Ui<'_>, names: &[&str]) {
+    ui.card().children(|ui| {
+        ui.row().w_fill().gap(10).items_center().children(|ui| {
+            icon_chip(ui, IconName::Check, theme::CPU, 14.0);
+            ui.heading(t!("flags-essentials"));
+        });
+        if let Some(level) = flags::x86_level(names) {
+            ui.row().w_fill().gap(14).items_center().children(|ui| {
+                ui.column().px(14).py(10).rounded(8).bg(theme::CPU.alpha(0.12)).children(|ui| {
+                    ui.text(format!("x86-64-v{level}")).font_bold().text_size(20).text_color(theme::CPU);
                 });
+                ui.column().w_fill().gap(2).children(|ui| {
+                    ui.text(t!("flags-level")).font_semibold();
+                    ui.text(t!("flags-level.detail")).text_sm().muted();
+                });
+            });
+        }
+        ui.grid(140).w_fill().gap(8).children(|ui| {
+            for feature in flags::essentials(names) {
+                let color = if feature.present { theme::STORAGE } else { ui.theme().muted_foreground };
+                ui.row().w_fill().gap(8).items_center().px(10).py(8).rounded(8).bg(color.alpha(0.1)).children(|ui| {
+                    ui.icon(if feature.present { IconName::Check } else { IconName::Close }).size(14).text_color(color);
+                    ui.text(feature.label).text_sm().font_medium().text_color(color);
+                });
+            }
+        });
+    });
+}
+
+fn cache_table(ui: &mut Ui<'_>, caches: &[&Node]) {
+    ui.card().children(|ui| {
+        ui.row().w_fill().gap(10).items_center().children(|ui| {
+            icon_chip(ui, IconName::Layers, theme::MEMORY, 14.0);
+            ui.heading(t!("cache-title"));
+        });
+        let columns = ["cache-total", "cache-per-instance", "cache-instances", "cache-ways"];
+        ui.row().w_fill().gap(8).children(|ui| {
+            ui.text(t!("cache-level")).text_sm().muted().w(CACHE_NAME);
+            for column in columns {
+                ui.text(i18n::text(column)).text_sm().muted().truncate().w_fill();
+            }
+        });
+        for cache in caches {
+            ui.separator();
+            ui.row().w_fill().gap(8).items_center().children(|ui| {
+                let name = cache.description.as_deref().map(i18n::description).unwrap_or_else(|| cache.id.clone());
+                ui.text(name).text_sm().font_medium().w(CACHE_NAME);
+                ui.text(cache.size.map(format::bytes).unwrap_or_default()).text_sm().font_semibold().text_color(theme::MEMORY).w_fill();
+                for key in ["per_instance", "instances", "ways"] {
+                    ui.text(cache.config(key).unwrap_or("—")).text_sm().w_fill();
+                }
             });
         }
     });

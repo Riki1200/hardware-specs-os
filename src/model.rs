@@ -150,6 +150,10 @@ impl Node {
         self.product.as_deref().or(self.description.as_deref()).unwrap_or(&self.id)
     }
 
+    pub fn display_name(&self) -> String {
+        friendly_name(self.title())
+    }
+
     pub fn is_usb(&self) -> bool {
         self.businfo.as_deref().is_some_and(|b| b.starts_with("usb@"))
     }
@@ -334,6 +338,52 @@ impl Node {
 
 pub const AUDIO_JACK: &str = "Audio jack";
 
+const BRANDS: &[&str] = &["Radeon", "GeForce", "Quadro", "Graphics", "Arc ", "Iris", "RTX", "GTX", "FirePro", "Tesla"];
+
+pub fn friendly_name(name: &str) -> String {
+    let mut text = name.trim().to_string();
+    if let (Some(open), Some(close)) = (text.find('['), text.rfind(']'))
+        && open < close
+    {
+        let prefix = text[..open].trim();
+        let inner = text[open + 1..close].trim();
+        let marketing = prefix.split_whitespace().count() <= 2 || BRANDS.iter().any(|b| inner.contains(b));
+        let has_letters = inner.chars().any(char::is_alphabetic);
+        text = if marketing && has_letters { inner.to_string() } else { format!("{prefix} {}", text[close + 1..].trim()) };
+    }
+    let mut text = text.replace("PCI Express ", "").replace(" PCI Express", "");
+    for noise in ["(R)", "(r)", "(TM)", "(tm)"] {
+        text = text.replace(noise, "");
+    }
+    for cut in [" CPU @ ", " @ ", " with Radeon"] {
+        if let Some(at) = text.find(cut) {
+            text.truncate(at);
+        }
+    }
+    let mut words: Vec<&str> = text.split_whitespace().collect();
+    while words.len() > 2 && words.last().is_some_and(|w| ["Processor", "CPU"].contains(w) || w.ends_with("-Core")) {
+        words.pop();
+    }
+    let text = words.join(" ");
+    let mut spaced = String::with_capacity(text.len());
+    for (i, c) in text.char_indices() {
+        if c == '(' && i > 0 && !text[..i].ends_with(' ') {
+            spaced.push(' ');
+        }
+        spaced.push(c);
+    }
+    spaced.split_whitespace().map(collapse_variants).collect::<Vec<_>>().join(" ")
+}
+
+fn collapse_variants(token: &str) -> &str {
+    let Some((first, _)) = token.split_once('/') else {
+        return token;
+    };
+    let chip = first.starts_with(|c: char| c.is_ascii_alphabetic()) && first.chars().any(|c| c.is_ascii_digit());
+    let simple = token.split('/').all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '*'));
+    if chip && simple { first.trim_end_matches('*') } else { token }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -345,6 +395,27 @@ mod tests {
         root.children.push(core);
         root.children.push(Node::new(Class::Input, "input"));
         root
+    }
+
+    #[test]
+    fn shortens_product_names() {
+        let cases = [
+            ("RTL8111/8168/8211/8411 PCI Express Gigabit Ethernet Controller", "RTL8111 Gigabit Ethernet Controller"),
+            ("Wi-Fi 6E(802.11ax) AX210/AX1675* 2x2 [Typhoon Peak]", "Wi-Fi 6E (802.11ax) AX210 2x2"),
+            ("Navi 21 [Radeon RX 6800/6800 XT / 6900 XT]", "Radeon RX 6800/6800 XT / 6900 XT"),
+            ("Granite Ridge [Radeon 610M]", "Radeon 610M"),
+            ("Alder Lake-S GT1 [UHD Graphics 730]", "UHD Graphics 730"),
+            ("Raphael [Radeon Graphics]", "Radeon Graphics"),
+            ("600 Series Chipset SATA Controller", "600 Series Chipset SATA Controller"),
+            ("AMD Ryzen 5 9600X 6-Core Processor", "AMD Ryzen 5 9600X"),
+            ("Intel(R) Core(TM) i7-8700 CPU @ 3.20GHz", "Intel Core i7-8700"),
+            ("AMD Ryzen 7 5800H with Radeon Graphics", "AMD Ryzen 7 5800H"),
+            ("Intel(R) Celeron(R) CPU N3050 @ 1.60GHz", "Intel Celeron CPU N3050"),
+            ("I/O Hub [0000]", "I/O Hub"),
+        ];
+        for (name, expected) in cases {
+            assert_eq!(friendly_name(name), expected, "{name}");
+        }
     }
 
     #[test]

@@ -38,6 +38,10 @@ card-capabilities = { $count ->
         [one] { $count } capacidad
        *[other] { $count } capacidades
     }
+card-technical = { $count ->
+        [one] { $count } detalle técnico
+       *[other] { $count } detalles técnicos
+    }
 card-inputs = { $count ->
         [one] { $count } entrada
        *[other] { $count } entradas
@@ -66,6 +70,7 @@ field-logical-name = Nombre lógico
 field-version = Versión
 field-mac = Dirección MAC
 field-serial = Número de serie
+field-full-name = Nombre completo
 gauge-cpu = CPU
 gauge-cpu-temp = Temp. CPU
     .caption = Temperatura del procesador
@@ -101,6 +106,8 @@ stat-frequency = Frecuencia
 stat-size = Tamaño
 stat-max-frequency = Frecuencia máx.
 stat-capacity = Capacidad
+stat-speed = Velocidad
+stat-video-memory = Memoria de vídeo
 status-smbios = SMBIOS cargado
 status-no-smbios = Sin SMBIOS
 storage-controllers = Controladoras
@@ -166,6 +173,23 @@ bus-onboard = Placa del sistema
 flags-title = Extensiones del conjunto de instrucciones
 flags-overview = Extensiones por función
 flags-caption = extensiones
+flags-essentials = Lo esencial
+flags-level = Nivel de microarquitectura x86-64
+    .detail = Algunas distribuciones y programas optimizados exigen v2 o v3
+flags-family-legacy = MMX / 3DNow!
+flags-family-sse = SSE
+flags-family-avx = AVX
+flags-family-avx512 = AVX-512
+flags-family-amx = AMX
+flags-family-neon = NEON
+flags-family-sve = SVE
+flags-family-other = Otras
+cache-title = Caché
+cache-level = Nivel
+cache-total = Total
+cache-per-instance = Por instancia
+cache-instances = Instancias
+cache-ways = Vías
 flags-vector = Vectoriales y SIMD
     .description = Cálculo paralelo usado en multimedia, juegos, compresión e IA
 flags-crypto = Criptografía
@@ -655,7 +679,7 @@ cfg-physical = Tamaño físico
 cfg-pnpid = ID PnP
 cfg-rank = Rango
 cfg-refresh = Frecuencia de actualización
-cfg-release = Fecha de publicación
+cfg-release = Revisión del BIOS
 cfg-resolution = Resolución
 cfg-secureboot = Arranque seguro
 cfg-sku = SKU

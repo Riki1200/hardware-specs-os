@@ -5,6 +5,7 @@ mod cards;
 mod categories;
 mod charts;
 mod export;
+mod flags;
 mod graph;
 mod insights;
 mod monitoring;

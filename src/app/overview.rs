@@ -40,7 +40,8 @@ impl HwApp {
             }
         }
         self.pinned(ui);
-        self.gauges(ui);
+        let name = |class: Class| nodes.iter().find(|n| n.class == class).map(|n| n.display_name());
+        self.gauges(ui, name(Class::Processor), name(Class::Display));
         self.history(ui);
         self.composition(ui, scan);
         section_title(ui, t!("overview-components"));
@@ -66,7 +67,7 @@ impl HwApp {
                             ui.text(t!(tile.page.id())).text_sm().muted();
                             ui.text(&tile.value).font_semibold().line_clamp(2).w_fill();
                             if !tile.detail.is_empty() {
-                                ui.text(&tile.detail).text_sm().muted().truncate().w_fill();
+                                ui.text(&tile.detail).text_sm().muted().line_clamp(2).w_fill();
                             }
                         });
                         ui.icon(IconName::ChevronRight).size(16).text_color(t.muted_foreground);
@@ -151,7 +152,7 @@ impl HwApp {
                 ui.text(name).font_bold().text_size(22);
                 let seconds = live.uptime_seconds;
                 let uptime = t!("uptime", days = seconds / 86_400, hours = seconds / 3_600 % 24, minutes = seconds / 60 % 60);
-                ui.text(format!("{} · Linux {} · {uptime}", live.os, live.kernel)).muted();
+                ui.text(format!("{} · {}{} · {uptime}", live.os, crate::platform::KERNEL_PREFIX, live.kernel)).muted();
                 ui.flow().gap(6).children(|ui| {
                     ui.badge(&live.arch).icon(IconName::Cpu);
                     if let Some(description) = &scan.root.description {
@@ -171,7 +172,7 @@ impl HwApp {
         });
     }
 
-    fn gauges(&self, ui: &mut Ui<'_>) {
+    fn gauges(&self, ui: &mut Ui<'_>, cpu_name: Option<String>, gpu_name: Option<String>) {
         let live = &self.live;
         ui.grid(170).w_fill().gap(16).children(|ui| {
             let gauge = |ui: &mut Ui<'_>, draw: &dyn Fn(&mut Ui<'_>), caption: String| {
@@ -205,7 +206,7 @@ impl HwApp {
                             temperature_color(celsius, 95.0),
                         )
                     },
-                    i18n::text("gauge-cpu-temp.caption"),
+                    cpu_name.clone().unwrap_or_else(|| i18n::text("gauge-cpu-temp.caption")),
                 );
             }
             if let Some(celsius) = live.gpu_temperature {
@@ -221,7 +222,7 @@ impl HwApp {
                             temperature_color(celsius, 100.0),
                         )
                     },
-                    i18n::text("gauge-gpu-temp.caption"),
+                    gpu_name.clone().unwrap_or_else(|| i18n::text("gauge-gpu-temp.caption")),
                 );
             }
             if let Some(disk) = live.root_disk() {
@@ -260,7 +261,7 @@ impl HwApp {
     }
 
     fn tiles(&self, nodes: &[&Node]) -> Vec<Tile> {
-        let titles = |class: Class| -> Vec<String> { nodes.iter().filter(|n| n.class == class).map(|n| n.title().to_string()).collect() };
+        let titles = |class: Class| -> Vec<String> { nodes.iter().filter(|n| n.class == class).map(|n| n.display_name()).collect() };
         let joined = |items: &[String]| match items {
             [] | [_] => String::new(),
             [_, rest @ ..] => t!("more-items", count = rest.len(), items = rest.join(", ")).to_string(),
@@ -281,13 +282,13 @@ impl HwApp {
         let disks: Vec<String> = nodes
             .iter()
             .filter(|n| n.class == Class::Storage && n.children.iter().any(|c| c.class == Class::Disk))
-            .map(|n| n.title().to_string())
+            .map(|n| n.display_name())
             .collect();
         let networks = titles(Class::Network);
         let monitors = titles(Class::Monitor);
         let first = |items: &[String]| items.first().cloned().unwrap_or_else(|| "—".into());
         let mut tiles = vec![
-            Tile { page: Page::Processor, value: processor.map_or_else(|| "—".into(), |n| n.title().to_string()), detail: cpu_detail },
+            Tile { page: Page::Processor, value: processor.map_or_else(|| "—".into(), |n| n.display_name()), detail: cpu_detail },
             Tile {
                 page: Page::Memory,
                 value: memory.and_then(|m| m.size).map_or_else(|| format::bytes(self.live.memory_total), format::bytes),

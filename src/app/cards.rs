@@ -42,7 +42,7 @@ fn header(ui: &mut Ui<'_>, node: &Node, color: Color) {
         icon_chip(ui, class_icon(node.class), color, 20.0);
         ui.column().w_fill().gap(2).children(|ui| {
             let title = match &node.product {
-                Some(product) => product.clone(),
+                Some(_) => node.display_name(),
                 None => node.description.as_deref().map(i18n::description).unwrap_or_else(|| node.id.clone()),
             };
             ui.text(title).font_semibold().line_clamp(2).w_fill();
@@ -50,7 +50,8 @@ fn header(ui: &mut Ui<'_>, node: &Node, color: Color) {
                 ui.text(vendor).text_sm().muted().truncate().w_fill();
             }
         });
-        tone(ui.badge(i18n::class_name(node.class)), node.class);
+        let badge = if node.is_firmware() { i18n::config_label("firmware") } else { i18n::class_name(node.class) };
+        tone(ui.badge(badge), node.class);
     });
 }
 
@@ -67,7 +68,12 @@ fn highlights(ui: &mut Ui<'_>, node: &Node, color: Color) {
     let frequency = node.units == Units::Hertz;
     let mut items: Vec<(String, String)> = Vec::new();
     if let Some(size) = node.size {
-        let label = if frequency { "stat-frequency" } else { "stat-size" };
+        let label = match (node.units, node.class) {
+            (Units::Hertz, _) => "stat-frequency",
+            (Units::BitsPerSecond, _) => "stat-speed",
+            (Units::Bytes, Class::Display) => "stat-video-memory",
+            _ => "stat-size",
+        };
         items.push((i18n::text(label), format::with_units(size, node.units)));
     }
     if let Some(capacity) = node.capacity {
@@ -93,30 +99,98 @@ fn highlights(ui: &mut Ui<'_>, node: &Node, color: Color) {
     });
 }
 
+const TECHNICAL: &[&str] = &[
+    "irq",
+    "pciid",
+    "pci_id",
+    "usbid",
+    "product_id",
+    "subsystem",
+    "driverversion",
+    "pnpid",
+    "guid",
+    "wwid",
+    "uuid",
+    "modes",
+    "max_mode",
+    "edid",
+    "compatible",
+    "logicalsectorsize",
+    "efi_bits",
+    "microcode",
+    "family",
+    "model",
+    "stepping",
+    "cpufreq",
+    "governor",
+    "minfreq",
+    "instance",
+    "protocol",
+    "gtt",
+];
+const TAGGED: &[&str] = &["bugs"];
+
 fn properties(ui: &mut Ui<'_>, node: &Node, detailed: bool) {
-    let mut rows: Vec<(String, String)> = Vec::new();
+    let mut main: Vec<(String, String)> = Vec::new();
+    let mut technical: Vec<(String, String)> = Vec::new();
+    let mut tagged: Vec<(String, Vec<String>)> = Vec::new();
+    let full = node.product.as_deref().filter(|p| *p != node.display_name());
+    if let Some(full) = full {
+        main.push((i18n::text("field-full-name"), full.to_string()));
+    }
     if node.product.is_some()
         && let Some(description) = &node.description
     {
-        rows.push((i18n::text("field-description"), i18n::description(description)));
+        main.push((i18n::text("field-description"), i18n::description(description)));
     }
+    let hardware_bus = node.businfo.as_deref().is_some_and(|b| b.starts_with("pci@") || b.starts_with("usb@"));
     if let Some(version) = &node.version {
-        rows.push((i18n::text("field-version"), version.clone()));
+        let row = (i18n::text("field-version"), version.clone());
+        if hardware_bus { technical.push(row) } else { main.push(row) }
     }
     if let Some(serial) = &node.serial {
         let label = if node.class == Class::Network { "field-mac" } else { "field-serial" };
-        rows.push((i18n::text(label), serial.clone()));
+        main.push((i18n::text(label), serial.clone()));
     }
     if let Some(bus) = &node.businfo {
-        rows.push((i18n::text("field-bus"), bus.clone()));
+        technical.push((i18n::text("field-bus"), bus.clone()));
     }
     if !node.logicalname.is_empty() {
-        rows.push((i18n::text("field-logical-name"), node.logicalname.join(", ")));
+        let row = (i18n::text("field-logical-name"), node.logicalname.join(", "));
+        if node.class == Class::Network { main.push(row) } else { technical.push(row) }
     }
     if detailed {
-        rows.push((i18n::text("field-id"), node.id.clone()));
+        technical.push((i18n::text("field-id"), node.id.clone()));
     }
-    rows.extend(node.config.iter().map(|(k, v)| (i18n::config_label(k), i18n::value(v))));
+    for (key, value) in &node.config {
+        let label = i18n::config_label(key);
+        if TAGGED.contains(&key.as_str()) {
+            tagged.push((label, value.split_whitespace().map(str::to_string).collect()));
+        } else if TECHNICAL.contains(&key.as_str()) {
+            technical.push((label, i18n::value(value)));
+        } else {
+            main.push((label, i18n::value(value)));
+        }
+    }
+    property_rows(ui, &main);
+    for (label, tags) in tagged {
+        ui.column().w_fill().gap(6).children(|ui| {
+            ui.text(label).text_sm().muted();
+            ui.flow().w_fill().gap(6).children(|ui| {
+                for tag in tags {
+                    drop(ui.badge(tag).warning());
+                }
+            });
+        });
+    }
+    if !technical.is_empty() {
+        ui.collapsible(t!("card-technical", count = technical.len())).default_open(detailed).children(|ui| {
+            property_rows(ui, &technical);
+        });
+    }
+}
+
+fn property_rows(ui: &mut Ui<'_>, rows: &[(String, String)]) {
     if rows.is_empty() {
         return;
     }
@@ -150,7 +224,7 @@ fn attached_inputs(ui: &mut Ui<'_>, node: &Node) {
 }
 
 fn capabilities(ui: &mut Ui<'_>, node: &Node, detailed: bool) {
-    if node.caps.is_empty() {
+    if node.caps.is_empty() || (node.class == Class::Processor && !detailed) {
         return;
     }
     ui.collapsible(t!("card-capabilities", count = node.caps.len())).default_open(detailed).children(|ui| {

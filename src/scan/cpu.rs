@@ -136,8 +136,25 @@ fn cpuid() -> (Option<String>, Option<String>, Vec<String>) {
     let leaf1 = __cpuid(1);
     let leaf7 = if leaf0.eax >= 7 { __cpuid_count(7, 0) } else { __cpuid(0) };
     let ext1 = if extended >= 0x8000_0001 { __cpuid(0x8000_0001) } else { __cpuid(0) };
-    let bits: [(&str, u32, u32); 26] = [
+    let bits: [(&str, u32, u32); 43] = [
         ("fpu", leaf1.edx, 0),
+        ("cx8", leaf1.edx, 8),
+        ("fxsr", leaf1.edx, 24),
+        ("cx16", leaf1.ecx, 13),
+        ("movbe", leaf1.ecx, 22),
+        ("pclmulqdq", leaf1.ecx, 1),
+        ("vmx", leaf1.ecx, 5),
+        ("xsave", leaf1.ecx, 26),
+        ("f16c", leaf1.ecx, 29),
+        ("avx512dq", leaf7.ebx, 17),
+        ("rdseed", leaf7.ebx, 18),
+        ("avx512cd", leaf7.ebx, 28),
+        ("avx512bw", leaf7.ebx, 30),
+        ("avx512vl", leaf7.ebx, 31),
+        ("vaes", leaf7.ecx, 9),
+        ("lahf_lm", ext1.ecx, 0),
+        ("svm", ext1.ecx, 2),
+        ("abm", ext1.ecx, 5),
         ("tsc", leaf1.edx, 4),
         ("pae", leaf1.edx, 6),
         ("cmov", leaf1.edx, 15),

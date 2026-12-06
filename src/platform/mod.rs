@@ -87,6 +87,14 @@ pub struct Boot {
     pub secure: Option<bool>,
 }
 
+pub const KERNEL_PREFIX: &str = if cfg!(target_os = "linux") {
+    "Linux "
+} else if cfg!(target_os = "macos") {
+    "Darwin "
+} else {
+    ""
+};
+
 pub const fn privileged_reads() -> bool {
     cfg!(target_os = "linux")
 }

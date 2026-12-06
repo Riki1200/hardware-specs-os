@@ -100,11 +100,16 @@ pub fn donut(ui: &mut Ui<'_>, slices: &[Slice], center: &str, caption: &str, for
             p.stroke_path(&arc, StrokeStyle::new(width).cap(LineCap::Butt), color);
         }
         let inner = (radius - thickness / 2.0) * 2.0 - 16.0;
-        let (big, small) = (Font::ui(22.0).bold(), Font::ui(12.0));
+        let small = Font::ui(12.0);
         let (value, label) = match hovered.and_then(|i| slices.get(i)) {
             Some(slice) => (percent(slice.value, total), slice.label.clone()),
             None => (center.to_string(), caption.to_string()),
         };
+        let big = [22.0, 19.0, 16.0]
+            .into_iter()
+            .map(|size| Font::ui(size).bold())
+            .find(|f| p.measure(*f, &value) <= inner)
+            .unwrap_or(Font::ui(16.0).bold());
         let value = fit_text(p, big, &value, inner);
         let label = fit_text(p, small, &label, inner);
         let value_width = p.measure(big, &value);

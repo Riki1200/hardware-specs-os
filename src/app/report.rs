@@ -60,7 +60,8 @@ pub fn html(root: &Node, live: &Live, generated: &str) -> String {
         escape(&title),
         escape(if model.is_empty() { &live.hostname } else { &model }),
     );
-    let _ = write!(out, "<p>{} · Linux {} · {}</p>", escape(&live.os), escape(&live.kernel), escape(&live.arch));
+    let _ =
+        write!(out, "<p>{} · {}{} · {}</p>", escape(&live.os), crate::platform::KERNEL_PREFIX, escape(&live.kernel), escape(&live.arch));
     let _ = write!(out, "<p>{}</p></header>", escape(&format!("{} {generated}", i18n::text("report-generated"))));
 
     let nodes: Vec<&Node> = root.flatten().into_iter().filter(|n| listed(n, false) && !n.is_evdev()).collect();
