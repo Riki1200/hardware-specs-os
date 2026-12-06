@@ -794,3 +794,7 @@ v-parity = parité
 v-single-bit-ecc = ECC à bit unique
 v-multi-bit-ecc = ECC multibit
 v-live = actif
+
+link-up = Connecté
+link-down = Non connecté
+chip-acpitz = Zone thermique de la carte mère

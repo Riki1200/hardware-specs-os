@@ -381,7 +381,7 @@ pub fn graph_view(
 }
 
 fn title(node: &Node) -> String {
-    node.product.clone().unwrap_or_else(|| node.description.as_deref().map(i18n::description).unwrap_or_else(|| node.id.clone()))
+    super::cards::node_name(node)
 }
 
 pub(super) fn fit_text(p: &Painter<'_>, font: Font, text: &str, max: f32) -> String {

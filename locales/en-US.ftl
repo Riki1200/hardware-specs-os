@@ -794,3 +794,7 @@ v-parity = parity
 v-single-bit-ecc = single-bit ECC
 v-multi-bit-ecc = multi-bit ECC
 v-live = live
+
+link-up = Connected
+link-down = Not connected
+chip-acpitz = Motherboard thermal zone

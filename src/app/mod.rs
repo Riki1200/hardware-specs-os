@@ -405,8 +405,8 @@ impl HwApp {
                 self.start_scan(ui, false);
             }
             if let Some(scan) = scan {
-                if !scan.smbios && crate::platform::privileged_reads() {
-                    let read = ui.button(t!("action-smbios")).icon(IconName::Key).primary().disabled(self.busy());
+                if !scan.smbios && crate::platform::privileged_reads() && !matches!(self.page, Page::Memory | Page::System) {
+                    let read = ui.button(t!("action-smbios")).icon(IconName::Key).outline().disabled(self.busy());
                     let read = if narrow { read.icon_only() } else { read };
                     if read.tooltip(t!("action-smbios.tooltip")).clicked() {
                         self.start_scan(ui, true);
@@ -515,7 +515,19 @@ impl HwApp {
             return;
         };
         if !scan.smbios && crate::platform::privileged_reads() && matches!(self.page, Page::Memory | Page::System) {
-            ui.alert(t!("alert-partial")).title(t!("alert-partial.title"));
+            let read = ui.card().w_fill().children(|ui| {
+                ui.row().w_fill().flex_wrap().items_center().gap(14).children(|ui| {
+                    icon_chip(ui, IconName::Key, theme::MEMORY, 18.0);
+                    ui.column().w_fill().min_w(220).gap(4).children(|ui| {
+                        ui.text(t!("alert-partial.title")).font_semibold();
+                        ui.text(t!("alert-partial")).text_sm().muted();
+                    });
+                    ui.button(t!("action-smbios")).icon(IconName::Key).primary().disabled(self.busy()).clicked()
+                })
+            });
+            if read {
+                self.start_scan(ui, true);
+            }
         }
         match self.page {
             Page::Overview => self.overview(ui, scan),

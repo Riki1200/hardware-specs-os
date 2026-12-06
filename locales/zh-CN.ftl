@@ -755,3 +755,7 @@ v-parity = 奇偶校验
 v-single-bit-ecc = 单比特 ECC
 v-multi-bit-ecc = 多比特 ECC
 v-live = 运行中
+
+link-up = 已连接
+link-down = 未连接
+chip-acpitz = 主板温度区域

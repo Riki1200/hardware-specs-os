@@ -12,6 +12,7 @@ use super::widgets::{Series, bar, dot, icon_chip, ring, sparkline};
 use crate::format;
 use crate::i18n;
 use crate::live::{DiskIo, HISTORY, LONG_HISTORY};
+use crate::model::{Class, Node};
 use crate::monitor::{Battery, Chip, ChipKind, Kind, Process, Reading};
 use crate::scan::Scan;
 
@@ -106,17 +107,36 @@ pub fn top_slices(apps: &[AppUsage], value: impl Fn(&AppUsage) -> f64, rest: f64
     slices
 }
 
+fn chip_title(chip: &Chip, root: &Node) -> String {
+    let nodes = root.flatten();
+    let by_device = chip.device.as_deref().and_then(|device| {
+        nodes.iter().find(|n| {
+            n.businfo.as_deref().and_then(|b| b.strip_prefix("pci@")) == Some(device)
+                || n.logicalname.iter().any(|l| l.trim_start_matches("/dev/") == device)
+        })
+    });
+    let found = match chip.kind {
+        ChipKind::Processor => nodes.iter().find(|n| n.class == Class::Processor),
+        ChipKind::Board if chip.name != "acpitz" => nodes.iter().find(|n| n.id == "core"),
+        _ => by_device.filter(|n| n.class != Class::Bridge && n.class != Class::Generic),
+    };
+    match found {
+        Some(node) => node.display_name(),
+        None => i18n::chip_name(&chip.name),
+    }
+}
+
 impl HwApp {
-    pub(super) fn sensors(&mut self, ui: &mut Ui<'_>, _scan: &Scan) {
+    pub(super) fn sensors(&mut self, ui: &mut Ui<'_>, scan: &Scan) {
         let mut toggled = None;
-        self.sensors_view(ui, &mut toggled);
+        self.sensors_view(ui, &scan.root, &mut toggled);
         if let Some(key) = toggled {
             self.settings.toggle_pin(&key);
             self.save_settings(ui);
         }
     }
 
-    fn sensors_view(&mut self, ui: &mut Ui<'_>, toggled: &mut Option<String>) {
+    fn sensors_view(&mut self, ui: &mut Ui<'_>, root: &Node, toggled: &mut Option<String>) {
         let query = self.query.trim().to_lowercase();
         let matches = |chip: &Chip, reading: &Reading| {
             query.is_empty() || reading.label.to_lowercase().contains(&query) || chip.name.to_lowercase().contains(&query)
@@ -195,7 +215,8 @@ impl HwApp {
             group_header(ui, icon, color, i18n::text(key), members.len());
             ui.fit_grid(460.0).w_fill().gap(16).children(|ui| {
                 for (chip, readings) in members {
-                    if let Some(key) = ui.key(("chip", chip.id.as_str()), |ui| self.chip_card(ui, chip, &readings, color, icon)) {
+                    let title = chip_title(chip, root);
+                    if let Some(key) = ui.key(("chip", chip.id.as_str()), |ui| self.chip_card(ui, chip, &title, &readings, color, icon)) {
                         *toggled = Some(key);
                     }
                 }
@@ -211,14 +232,20 @@ impl HwApp {
         }
     }
 
-    fn chip_card(&self, ui: &mut Ui<'_>, chip: &Chip, readings: &[&Reading], color: Color, icon: IconName) -> Option<String> {
+    fn chip_card(&self, ui: &mut Ui<'_>, chip: &Chip, title: &str, readings: &[&Reading], color: Color, icon: IconName) -> Option<String> {
         let mut toggled = None;
+        let expert = super::cards::expert();
         ui.card().children(|ui| {
             ui.row().w_fill().gap(12).items_center().children(|ui| {
                 icon_chip(ui, icon, color, 16.0);
                 ui.column().w_fill().gap(1).children(|ui| {
-                    ui.text(&chip.name).font_semibold().truncate().w_fill();
-                    let detail = [Some(chip.id.as_str()), chip.device.as_deref()].into_iter().flatten().collect::<Vec<_>>().join(" · ");
+                    ui.text(title).font_semibold().truncate().w_fill();
+                    let parts = if expert {
+                        vec![Some(chip.name.as_str()), Some(chip.id.as_str()), chip.device.as_deref()]
+                    } else {
+                        vec![Some(chip.name.as_str())]
+                    };
+                    let detail = parts.into_iter().flatten().filter(|p| *p != title).collect::<Vec<_>>().join(" · ");
                     ui.text(detail).text_sm().muted().truncate().w_fill();
                 });
                 ui.badge(readings.len().to_string());

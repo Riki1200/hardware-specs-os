@@ -186,8 +186,14 @@ impl HwApp {
                 sparkline(ui, &[Series { values: &live.memory_history, color: theme::MEMORY }], HISTORY, Some(1.0), 90.0);
             });
         });
-        let cards: Vec<&Node> = self.filtered(scan, Page::Memory).into_iter().filter(|n| n.size.is_some()).collect();
-        device_grid(ui, &cards, Page::Memory.icon());
+        let cards: Vec<&Node> = self
+            .filtered(scan, Page::Memory)
+            .into_iter()
+            .filter(|n| n.size.is_some() && (super::cards::expert() || !self.query.is_empty() || !n.is_bank() && n.id != "memory"))
+            .collect();
+        if !cards.is_empty() || !self.query.is_empty() {
+            device_grid(ui, &cards, Page::Memory.icon());
+        }
     }
 
     pub(super) fn graphics(&self, ui: &mut Ui<'_>, scan: &Scan) {
@@ -917,10 +923,7 @@ fn usage_row(ui: &mut Ui<'_>, name: &str, used: f64, total: f64, color: cpui::Co
 }
 
 fn tree_label(node: &Node) -> String {
-    match node.product {
-        Some(_) => node.display_name(),
-        None => node.description.as_deref().map(i18n::description).unwrap_or_else(|| node.id.clone()),
-    }
+    super::cards::node_name(node)
 }
 
 fn tree_node(tree: &mut TreeUi<'_, '_, usize>, node: &Node, depth: usize, show_bridges: bool) {

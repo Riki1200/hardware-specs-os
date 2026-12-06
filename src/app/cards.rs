@@ -41,10 +41,42 @@ impl Row {
         let value = match key {
             "pcie" | "pcie_max" => format::pcie_link(value),
             "date" => format::iso_date(value),
+            "link" => Some(i18n::text(if value == "yes" { "link-up" } else { "link-down" })),
             _ => None,
         }
-        .unwrap_or_else(|| i18n::value(value));
+        .or_else(|| i18n::known_value(value).map(sentence_case))
+        .unwrap_or_else(|| value.to_string());
         Row { label: i18n::config_label(key), value, help: i18n::config_help(key) }
+    }
+}
+
+fn sentence_case(text: String) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) if first.is_lowercase() => first.to_uppercase().chain(chars).collect(),
+        _ => text,
+    }
+}
+
+pub fn node_name(node: &Node) -> String {
+    match node.product {
+        Some(_) => node.display_name(),
+        None => node.description.as_deref().map(i18n::description).unwrap_or_else(|| node.id.clone()),
+    }
+}
+
+pub fn jack_label(name: &str) -> String {
+    let name = name.trim();
+    let short = match name.find("HDMI/DP") {
+        Some(at) => &name[at..],
+        None => ["HD-Audio Generic ", "HDA Intel PCH ", "HDA Intel ", "HDA NVidia ", "HDA ATI HDMI ", "HDA ATI "]
+            .iter()
+            .find_map(|prefix| name.strip_prefix(prefix))
+            .unwrap_or(name),
+    };
+    match short.split_once(",pcm=") {
+        Some((kind, number)) => format!("{kind} {number}"),
+        None => short.to_string(),
     }
 }
 
@@ -81,11 +113,7 @@ fn header(ui: &mut Ui<'_>, node: &Node, color: Color) {
     ui.row().w_fill().gap(14).items_center().children(|ui| {
         icon_chip(ui, class_icon(node.class), color, 20.0);
         ui.column().w_fill().gap(2).children(|ui| {
-            let title = match &node.product {
-                Some(_) => node.display_name(),
-                None => node.description.as_deref().map(i18n::description).unwrap_or_else(|| node.id.clone()),
-            };
-            ui.text(title).font_semibold().line_clamp(2).w_fill();
+            ui.text(node_name(node)).font_semibold().line_clamp(2).w_fill();
             if let Some(vendor) = &node.vendor {
                 ui.text(vendor).text_sm().muted().truncate().w_fill();
             }
@@ -105,6 +133,9 @@ fn tone(badge: Element<'_, '_, cpui::Badge>, class: Class) {
 }
 
 fn highlights(ui: &mut Ui<'_>, node: &Node, color: Color) {
+    if node.class == Class::System {
+        return;
+    }
     let frequency = node.units == Units::Hertz;
     let mut items: Vec<(String, String)> = Vec::new();
     if let Some(size) = node.size {
@@ -168,6 +199,7 @@ const TECHNICAL: &[&str] = &[
     "protocol",
     "gtt",
     "mtu",
+    "soundcard",
 ];
 const TAGGED: &[&str] = &["bugs"];
 
@@ -318,7 +350,7 @@ fn attached_inputs(ui: &mut Ui<'_>, node: &Node) {
         ui.text(t!("card-inputs", count = inputs.len())).text_sm().font_medium();
         ui.flow().w_fill().gap(6).children(|ui| {
             for input in inputs {
-                let label = input.product.as_deref().unwrap_or(&input.id);
+                let label = input.product.as_deref().map_or_else(|| input.id.clone(), jack_label);
                 ui.badge(label).icon(if input.is_audio_jack() { IconName::Headphones } else { IconName::Keyboard });
             }
         });
@@ -369,4 +401,25 @@ pub fn section_title(ui: &mut Ui<'_>, text: impl std::fmt::Display) {
 
 pub fn temperature_color(celsius: f32, max: f32) -> Color {
     theme::load_color(celsius / max)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{jack_label, sentence_case};
+
+    #[test]
+    fn capitalizes_plain_values() {
+        assert_eq!(sentence_case("full duplex".into()), "Full duplex");
+        assert_eq!(sentence_case("habilitado".into()), "Habilitado");
+        assert_eq!(sentence_case("UEFI".into()), "UEFI");
+    }
+
+    #[test]
+    fn shortens_audio_jacks() {
+        assert_eq!(jack_label("HD-Audio Generic HDMI/DP,pcm=3"), "HDMI/DP 3");
+        assert_eq!(jack_label("HDA ATI HDMI HDMI/DP,pcm=7"), "HDMI/DP 7");
+        assert_eq!(jack_label("HD-Audio Generic Rear Mic"), "Rear Mic");
+        assert_eq!(jack_label("HDA Intel PCH Headphone"), "Headphone");
+        assert_eq!(jack_label("Front Headphone"), "Front Headphone");
+    }
 }

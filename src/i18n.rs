@@ -70,12 +70,20 @@ pub fn config_help(key: &str) -> Option<String> {
     lookup(&format!("cfg-{}.help", slug(key)))
 }
 
+pub fn chip_name(name: &str) -> String {
+    translated("chip", name)
+}
+
 pub fn config_label(key: &str) -> String {
     translated("cfg", key)
 }
 
 pub fn value(text: &str) -> String {
     translated("v", text)
+}
+
+pub fn known_value(text: &str) -> Option<String> {
+    lookup(&format!("v-{}", slug(text)))
 }
 
 pub fn class_name(class: crate::model::Class) -> String {

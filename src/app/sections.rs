@@ -351,8 +351,7 @@ fn device_row(ui: &mut Ui<'_>, node: &Node, category: Category, bus: Bus, select
     let color = category.color();
     let background = if selected { color.alpha(0.16) } else { color.alpha(0.0) };
     let border = if selected { color.alpha(0.6) } else { color.alpha(0.0) };
-    let title =
-        node.product.clone().unwrap_or_else(|| node.description.as_deref().map(i18n::description).unwrap_or_else(|| node.id.clone()));
+    let title = super::cards::node_name(node);
     let mut detail = vec![i18n::class_name(node.class)];
     detail.extend(node.vendor.clone());
     let (_, response) = ui
