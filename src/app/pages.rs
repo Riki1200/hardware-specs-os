@@ -36,7 +36,7 @@ impl HwApp {
         device_grid(ui, &self.filtered(scan, page), page.icon());
     }
 
-    pub(super) fn processor(&self, ui: &mut Ui<'_>, scan: &Scan) {
+    pub(super) fn processor(&mut self, ui: &mut Ui<'_>, scan: &Scan) {
         let live = &self.live;
         ui.card().children(|ui| {
             ui.row().w_fill().justify_between().items_center().children(|ui| {
@@ -95,8 +95,11 @@ impl HwApp {
                 cache_table(ui, &caches);
             }
         });
-        if let Some(cpu) = scan.root.flatten().into_iter().find(|n| n.class == Class::Processor && !n.caps.is_empty()) {
-            flag_groups(ui, cpu, self.query.trim());
+        if let Some(cpu) = scan.root.flatten().into_iter().find(|n| n.class == Class::Processor && !n.caps.is_empty())
+            && flag_groups(ui, cpu, self.query.trim())
+        {
+            self.settings.expert = true;
+            self.save_settings(ui);
         }
     }
 
@@ -660,7 +663,9 @@ fn health_block(ui: &mut Ui<'_>, health: &Health) {
     });
 }
 
-fn flag_groups(ui: &mut Ui<'_>, cpu: &Node, query: &str) {
+fn flag_groups(ui: &mut Ui<'_>, cpu: &Node, query: &str) -> bool {
+    let expert = super::cards::expert() || !query.is_empty();
+    let mut show_all = false;
     let query = query.to_lowercase();
     let matching = cpu.caps.iter().filter(|(key, description)| {
         query.is_empty() || key.to_lowercase().contains(&query) || description.to_lowercase().contains(&query)
@@ -674,7 +679,7 @@ fn flag_groups(ui: &mut Ui<'_>, cpu: &Node, query: &str) {
     }
     groups.retain(|(_, members)| !members.is_empty());
     if groups.is_empty() {
-        return;
+        return false;
     }
     for (_, members) in &mut groups {
         flags::sort(members);
@@ -700,7 +705,28 @@ fn flag_groups(ui: &mut Ui<'_>, cpu: &Node, query: &str) {
         );
     });
     ui.card().children(|ui| {
-        for (i, (group, members)) in groups.iter().enumerate() {
+        if !expert {
+            ui.grid(330).w_fill().gap(10).children(|ui| {
+                for (group, members) in &groups {
+                    ui.row().w_fill().gap(10).items_start().p(10).rounded(8).bg(group.color().alpha(0.06)).children(|ui| {
+                        icon_chip(ui, group.icon(), group.color(), 14.0);
+                        ui.column().w_fill().gap(2).children(|ui| {
+                            ui.row().w_fill().gap(6).items_center().children(|ui| {
+                                ui.text(i18n::text(group.id())).font_semibold().w_fill();
+                                ui.badge(members.len().to_string());
+                            });
+                            ui.text(i18n::text(&format!("{}.description", group.id()))).text_sm().muted();
+                            if *group == FlagGroup::Vector
+                                && let Some(best) = flags::best_vector(&names)
+                            {
+                                ui.text(t!("flags-best", name = best)).text_sm().font_medium().text_color(group.color());
+                            }
+                        });
+                    });
+                }
+            });
+        }
+        for (i, (group, members)) in groups.iter().enumerate().filter(|_| expert) {
             if i > 0 {
                 ui.separator();
             }
@@ -737,7 +763,15 @@ fn flag_groups(ui: &mut Ui<'_>, cpu: &Node, query: &str) {
                 }
             });
         }
+        if !expert {
+            ui.separator();
+            ui.row().w_fill().gap(10).items_center().children(|ui| {
+                ui.text(t!("flags-simple-hint")).text_sm().muted().w_fill();
+                show_all = ui.button(t!("flags-show-all")).small().outline().clicked();
+            });
+        }
     });
+    show_all
 }
 
 fn mount_summary(mounts: &str) -> String {
@@ -771,12 +805,15 @@ fn essentials(ui: &mut Ui<'_>, names: &[&str]) {
                 });
             });
         }
-        ui.grid(140).w_fill().gap(8).children(|ui| {
+        ui.grid(200).w_fill().gap(8).children(|ui| {
             for feature in flags::essentials(names) {
                 let color = if feature.present { theme::STORAGE } else { ui.theme().muted_foreground };
-                ui.row().w_fill().gap(8).items_center().px(10).py(8).rounded(8).bg(color.alpha(0.1)).children(|ui| {
+                ui.row().w_fill().gap(8).items_start().px(10).py(8).rounded(8).bg(color.alpha(0.1)).children(|ui| {
                     ui.icon(if feature.present { IconName::Check } else { IconName::Close }).size(14).text_color(color);
-                    ui.text(feature.label).text_sm().font_medium().text_color(color);
+                    ui.column().w_fill().gap(2).children(|ui| {
+                        ui.text(feature.label).text_sm().font_semibold().text_color(color);
+                        ui.text(i18n::text(feature.id)).text_sm().muted();
+                    });
                 });
             }
         });
@@ -789,11 +826,17 @@ fn cache_table(ui: &mut Ui<'_>, caches: &[&Node]) {
             icon_chip(ui, IconName::Layers, theme::MEMORY, 14.0);
             ui.heading(t!("cache-title"));
         });
-        let columns = ["cache-total", "cache-layout", "cache-ways"];
+        let columns = [("cache-total", None), ("cache-layout", Some("per_instance")), ("cache-ways", Some("ways"))];
+        let muted = ui.theme().muted_foreground;
         ui.row().w_fill().gap(8).children(|ui| {
             ui.text(t!("cache-level")).text_sm().muted().w(CACHE_NAME);
-            for column in columns {
-                ui.text(i18n::text(column)).text_sm().muted().truncate().w_fill();
+            for (column, help) in columns {
+                ui.row().w_fill().gap(5).items_center().children(|ui| {
+                    ui.text(i18n::text(column)).text_sm().muted().truncate();
+                    if let Some(help) = help.and_then(i18n::config_help) {
+                        ui.icon(IconName::Info).size(12).text_color(muted.alpha(0.7)).tooltip(help);
+                    }
+                });
             }
         });
         for cache in caches {

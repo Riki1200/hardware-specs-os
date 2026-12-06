@@ -138,6 +138,11 @@ impl HwApp {
                     changed |= ui.select(&mut self.settings.refresh, &rates).w_fill().changed();
                     ui.text(t!("settings-refresh.description")).text_sm().muted();
                 });
+                field(ui, "settings-detail", |ui| {
+                    let levels = [(false, i18n::text("detail-simple")), (true, i18n::text("detail-expert"))];
+                    changed |= ui.select(&mut self.settings.expert, &levels).w_fill().changed();
+                    ui.text(t!("settings-detail.description")).text_sm().muted();
+                });
                 changed |= ui.switch(&mut self.settings.alerts, t!("settings-alerts")).changed();
                 ui.text(t!("settings-alerts.description")).text_sm().muted();
                 changed |= ui.switch(&mut self.settings.compact_sidebar, t!("settings-compact")).changed();

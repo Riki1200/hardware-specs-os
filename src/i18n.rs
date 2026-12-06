@@ -62,6 +62,14 @@ pub fn description(text: &str) -> String {
     translated("d", text)
 }
 
+pub fn help(id: &str) -> Option<String> {
+    lookup(&format!("{id}.help"))
+}
+
+pub fn config_help(key: &str) -> Option<String> {
+    lookup(&format!("cfg-{}.help", slug(key)))
+}
+
 pub fn config_label(key: &str) -> String {
     translated("cfg", key)
 }

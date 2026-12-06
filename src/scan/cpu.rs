@@ -220,6 +220,9 @@ fn package_node(info: &CpuInfo, id: String, package: i64, cpus: &[usize], online
             node.set("bugs", bugs);
         }
     }
+    for (name, status) in vulnerabilities(Path::new(CPU_DIR).join("vulnerabilities").as_path()) {
+        node.set(&format!("vuln.{name}"), status);
+    }
 
     let cores: BTreeSet<(i64, i64)> = cpus
         .iter()
@@ -263,6 +266,21 @@ fn package_node(info: &CpuInfo, id: String, package: i64, cpus: &[usize], online
 
     node.children = caches(cpus);
     node
+}
+
+fn vulnerabilities(dir: &Path) -> Vec<(String, String)> {
+    let mut entries: Vec<(String, String)> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let status = read(entry.path())?;
+            Some((name, status))
+        })
+        .collect();
+    entries.sort();
+    entries
 }
 
 fn topology(cpu: usize, file: &str) -> String {
@@ -502,6 +520,15 @@ mod tests {
     fn names_arm_cores() {
         assert_eq!(arm_part("0x41", "0xd0b"), "Cortex-A76");
         assert_eq!(arm_part("0x99", "0x1"), "0x99 0x1");
+    }
+
+    #[test]
+    fn reads_vulnerability_status() {
+        let dir = crate::testing::TempDir::new();
+        dir.files("vulnerabilities", &[("spectre_v1", "Mitigation: usercopy barriers\n"), ("meltdown", "Not affected\n")]);
+        let found = vulnerabilities(&dir.join("vulnerabilities"));
+        assert_eq!(found, [("meltdown".into(), "Not affected".into()), ("spectre_v1".into(), "Mitigation: usercopy barriers".into())]);
+        assert!(vulnerabilities(&dir.join("missing")).is_empty());
     }
 
     #[test]

@@ -19,6 +19,29 @@ pub fn fraction_bytes(used: f64, total: f64) -> String {
     }
 }
 
+const PCIE_LANE_MBPS: [(f64, &str, f64); 6] =
+    [(2.5, "1.0", 250.0), (5.0, "2.0", 500.0), (8.0, "3.0", 985.0), (16.0, "4.0", 1969.0), (32.0, "5.0", 3938.0), (64.0, "6.0", 7563.0)];
+
+pub fn pcie_link(link: &str) -> Option<String> {
+    let (speed, width) = link.split_once(" GT/s x")?;
+    let speed: f64 = speed.trim().parse().ok()?;
+    let lanes: f64 = width.trim().parse().ok()?;
+    let (_, generation, lane) = PCIE_LANE_MBPS.iter().find(|(gt, _, _)| (gt - speed).abs() < 0.01)?;
+    let total = lane * lanes;
+    let bandwidth = if total >= 1000.0 { format!("{:.1} GB/s", total / 1000.0) } else { format!("{total:.0} MB/s") };
+    Some(format!("PCIe {generation} ×{lanes} · {bandwidth}"))
+}
+
+pub fn iso_date(date: &str) -> Option<String> {
+    let mut parts = date.trim().split('/');
+    let (month, day, year) = (parts.next()?, parts.next()?, parts.next()?);
+    if parts.next().is_some() || year.len() != 4 {
+        return None;
+    }
+    let (month, day, year): (u32, u32, u32) = (month.parse().ok()?, day.parse().ok()?, year.parse().ok()?);
+    ((1..=12).contains(&month) && (1..=31).contains(&day)).then(|| format!("{year}-{month:02}-{day:02}"))
+}
+
 pub fn hertz(v: f64) -> String {
     if v >= 1e9 {
         format!("{:.2} GHz", v / 1e9)
@@ -88,6 +111,17 @@ mod tests {
         assert_eq!(date.len(), 16);
         assert!(date.starts_with("2023-11-1"));
         assert_eq!(now().len(), 16);
+    }
+
+    #[test]
+    fn explains_pcie_links_and_dates() {
+        assert_eq!(pcie_link("2.5 GT/s x1").as_deref(), Some("PCIe 1.0 ×1 · 250 MB/s"));
+        assert_eq!(pcie_link("16.0 GT/s x16").as_deref(), Some("PCIe 4.0 ×16 · 31.5 GB/s"));
+        assert_eq!(pcie_link("8.0 GT/s x4").as_deref(), Some("PCIe 3.0 ×4 · 3.9 GB/s"));
+        assert_eq!(pcie_link("weird"), None);
+        assert_eq!(iso_date("09/26/2024").as_deref(), Some("2024-09-26"));
+        assert_eq!(iso_date("2024-09-26"), None);
+        assert_eq!(iso_date("13/01/2024"), None);
     }
 
     #[test]

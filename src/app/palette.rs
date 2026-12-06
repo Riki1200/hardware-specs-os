@@ -19,13 +19,14 @@ pub enum Action {
     Report,
     CopySummary,
     ToggleSidebar,
+    ToggleDetail,
     Settings,
     Benchmark,
     Compare,
 }
 
 impl Action {
-    const ALL: [Action; 10] = [
+    const ALL: [Action; 11] = [
         Action::Rescan,
         Action::ReadSmbios,
         Action::CheckHealth,
@@ -34,6 +35,7 @@ impl Action {
         Action::CopySummary,
         Action::Benchmark,
         Action::Compare,
+        Action::ToggleDetail,
         Action::ToggleSidebar,
         Action::Settings,
     ];
@@ -47,6 +49,7 @@ impl Action {
             Action::Report => "action-report",
             Action::CopySummary => "action-copy",
             Action::ToggleSidebar => "action-sidebar",
+            Action::ToggleDetail => "action-detail",
             Action::Settings => "action-settings",
             Action::Benchmark => "bench-run",
             Action::Compare => "compare-open",
@@ -62,6 +65,7 @@ impl Action {
             Action::Report => IconName::FileText,
             Action::CopySummary => IconName::Copy,
             Action::ToggleSidebar => IconName::Sidebar,
+            Action::ToggleDetail => IconName::Layers,
             Action::Settings => IconName::Settings,
             Action::Benchmark => IconName::Rocket,
             Action::Compare => IconName::Compare,

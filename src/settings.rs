@@ -71,6 +71,7 @@ pub struct Settings {
     pub refresh: Refresh,
     pub alerts: bool,
     pub compact_sidebar: bool,
+    pub expert: bool,
     pub pinned: Vec<String>,
 }
 
@@ -83,6 +84,7 @@ impl Default for Settings {
             refresh: Refresh::Realtime,
             alerts: true,
             compact_sidebar: false,
+            expert: false,
             pinned: Vec::new(),
         }
     }
@@ -119,6 +121,7 @@ impl Settings {
                 "refresh" => settings.refresh = Refresh::parse(value).unwrap_or(settings.refresh),
                 "alerts" => settings.alerts = value != "off",
                 "compact_sidebar" => settings.compact_sidebar = value == "on",
+                "expert" => settings.expert = value == "on",
                 "pinned" => settings.pinned = value.split(',').map(str::trim).filter(|v| !v.is_empty()).map(String::from).collect(),
                 _ => {}
             }
@@ -129,13 +132,14 @@ impl Settings {
     fn serialize(&self) -> String {
         let switch = |on: bool| if on { "on" } else { "off" };
         format!(
-            "language = {}\nappearance = {}\ndevice_view = {}\nrefresh = {}\nalerts = {}\ncompact_sidebar = {}\npinned = {}\n",
+            "language = {}\nappearance = {}\ndevice_view = {}\nrefresh = {}\nalerts = {}\ncompact_sidebar = {}\nexpert = {}\npinned = {}\n",
             self.language,
             appearance_name(self.appearance),
             self.device_view.name(),
             self.refresh.name(),
             switch(self.alerts),
             switch(self.compact_sidebar),
+            switch(self.expert),
             self.pinned.join(",")
         )
     }
@@ -181,6 +185,7 @@ mod tests {
                     refresh,
                     alerts: false,
                     compact_sidebar: true,
+                    expert: true,
                     pinned: vec!["hwmon4/temp1".into(), "hwmon2/fan1".into()],
                 };
                 assert_eq!(Settings::parse(&settings.serialize()), settings);

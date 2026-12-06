@@ -1,5 +1,8 @@
+use std::cell::Cell;
+
 use cpui::{Color, Element, IconName, Ui, t};
 
+use super::security::{self, Status};
 use super::theme::{self, class_color, class_icon};
 use super::widgets::icon_chip;
 use crate::format;
@@ -8,6 +11,40 @@ use crate::model::{Class, Node, Units};
 
 const CARD_MIN_WIDTH: f32 = 440.0;
 const LABEL_WIDTH: f32 = 170.0;
+
+thread_local! {
+    static EXPERT: Cell<bool> = const { Cell::new(false) };
+}
+
+pub fn set_expert(expert: bool) {
+    EXPERT.with(|e| e.set(expert));
+}
+
+pub fn expert() -> bool {
+    EXPERT.with(Cell::get)
+}
+
+struct Row {
+    label: String,
+    value: String,
+    help: Option<String>,
+}
+
+impl Row {
+    fn field(id: &str, value: String) -> Row {
+        Row { label: i18n::text(id), value, help: i18n::help(id) }
+    }
+
+    fn config(key: &str, value: &str) -> Row {
+        let value = match key {
+            "pcie" | "pcie_max" => format::pcie_link(value),
+            "date" => format::iso_date(value),
+            _ => None,
+        }
+        .unwrap_or_else(|| i18n::value(value));
+        Row { label: i18n::config_label(key), value, help: i18n::config_help(key) }
+    }
+}
 
 pub fn empty_state(ui: &mut Ui<'_>, icon: IconName) {
     ui.empty(t!("empty-title")).icon(icon).description(t!("empty-description"));
@@ -32,6 +69,7 @@ pub fn device_card(ui: &mut Ui<'_>, node: &Node, detailed: bool, extra: impl FnO
         highlights(ui, node, color);
         extra(ui);
         properties(ui, node, detailed);
+        vulnerabilities(ui, node);
         attached_inputs(ui, node);
         capabilities(ui, node, detailed);
     });
@@ -127,81 +165,140 @@ const TECHNICAL: &[&str] = &[
     "instance",
     "protocol",
     "gtt",
+    "mtu",
 ];
 const TAGGED: &[&str] = &["bugs"];
 
 fn properties(ui: &mut Ui<'_>, node: &Node, detailed: bool) {
-    let mut main: Vec<(String, String)> = Vec::new();
-    let mut technical: Vec<(String, String)> = Vec::new();
+    let mut main: Vec<Row> = Vec::new();
+    let mut technical: Vec<Row> = Vec::new();
     let mut tagged: Vec<(String, Vec<String>)> = Vec::new();
-    let full = node.product.as_deref().filter(|p| *p != node.display_name());
-    if let Some(full) = full {
-        main.push((i18n::text("field-full-name"), full.to_string()));
+    if let Some(full) = node.product.as_deref().filter(|p| *p != node.display_name()) {
+        main.push(Row::field("field-full-name", full.to_string()));
     }
     if node.product.is_some()
         && let Some(description) = &node.description
     {
-        main.push((i18n::text("field-description"), i18n::description(description)));
+        main.push(Row::field("field-description", i18n::description(description)));
     }
-    let hardware_bus = node.businfo.as_deref().is_some_and(|b| b.starts_with("pci@") || b.starts_with("usb@"));
+    let hardware_bus =
+        node.businfo.as_deref().is_some_and(|b| b.starts_with("pci@") || b.starts_with("usb@")) || node.class == Class::Processor;
     if let Some(version) = &node.version {
-        let row = (i18n::text("field-version"), version.clone());
+        let row = Row::field("field-version", version.clone());
         if hardware_bus { technical.push(row) } else { main.push(row) }
     }
     if let Some(serial) = &node.serial {
-        let label = if node.class == Class::Network { "field-mac" } else { "field-serial" };
-        main.push((i18n::text(label), serial.clone()));
+        let id = if node.class == Class::Network { "field-mac" } else { "field-serial" };
+        main.push(Row::field(id, serial.clone()));
     }
     if let Some(bus) = &node.businfo {
-        technical.push((i18n::text("field-bus"), bus.clone()));
+        technical.push(Row::field("field-bus", bus.clone()));
     }
     if !node.logicalname.is_empty() {
-        let row = (i18n::text("field-logical-name"), node.logicalname.join(", "));
+        let row = Row::field("field-logical-name", node.logicalname.join(", "));
         if node.class == Class::Network { main.push(row) } else { technical.push(row) }
     }
     if detailed {
-        technical.push((i18n::text("field-id"), node.id.clone()));
+        technical.push(Row::field("field-id", node.id.clone()));
     }
+    let has_vulnerabilities = node.config.iter().any(|(k, _)| k.starts_with(security::PREFIX));
     for (key, value) in &node.config {
-        let label = i18n::config_label(key);
+        if key.starts_with(security::PREFIX) || (key == "bugs" && has_vulnerabilities) {
+            continue;
+        }
         if TAGGED.contains(&key.as_str()) {
-            tagged.push((label, value.split_whitespace().map(str::to_string).collect()));
+            tagged.push((i18n::config_label(key), value.split_whitespace().map(str::to_string).collect()));
         } else if TECHNICAL.contains(&key.as_str()) {
-            technical.push((label, i18n::value(value)));
+            technical.push(Row::config(key, value));
         } else {
-            main.push((label, i18n::value(value)));
+            main.push(Row::config(key, value));
         }
     }
     property_rows(ui, &main);
-    for (label, tags) in tagged {
-        ui.column().w_fill().gap(6).children(|ui| {
-            ui.text(label).text_sm().muted();
-            ui.flow().w_fill().gap(6).children(|ui| {
-                for tag in tags {
-                    drop(ui.badge(tag).warning());
-                }
+    if expert() {
+        for (label, tags) in tagged {
+            ui.column().w_fill().gap(6).children(|ui| {
+                ui.text(label).text_sm().muted();
+                ui.flow().w_fill().gap(6).children(|ui| {
+                    for tag in tags {
+                        drop(ui.badge(tag).warning());
+                    }
+                });
             });
-        });
-    }
-    if !technical.is_empty() {
-        ui.collapsible(t!("card-technical", count = technical.len())).default_open(detailed).children(|ui| {
-            property_rows(ui, &technical);
-        });
+        }
+        if !technical.is_empty() {
+            ui.collapsible(t!("card-technical", count = technical.len())).default_open(detailed).children(|ui| {
+                property_rows(ui, &technical);
+            });
+        }
     }
 }
 
-fn property_rows(ui: &mut Ui<'_>, rows: &[(String, String)]) {
+fn property_rows(ui: &mut Ui<'_>, rows: &[Row]) {
     if rows.is_empty() {
         return;
     }
+    let muted = ui.theme().muted_foreground;
     ui.column().w_fill().gap(0).children(|ui| {
-        for (i, (label, value)) in rows.iter().enumerate() {
+        for (i, row) in rows.iter().enumerate() {
             if i > 0 {
                 ui.separator();
             }
             ui.row().w_fill().gap(12).py(7).items_start().children(|ui| {
-                ui.text(label).text_sm().muted().w(LABEL_WIDTH);
-                ui.text(value).text_sm().selectable().w_fill();
+                ui.row().w(LABEL_WIDTH).gap(5).items_center().children(|ui| {
+                    ui.text(&row.label).text_sm().muted();
+                    if let Some(help) = &row.help {
+                        ui.icon(IconName::Info).size(12).text_color(muted.alpha(0.7)).tooltip(help);
+                    }
+                });
+                ui.text(&row.value).text_sm().selectable().w_fill();
+            });
+        }
+    });
+}
+
+fn vulnerabilities(ui: &mut Ui<'_>, node: &Node) {
+    let list = security::of(node);
+    if list.is_empty() {
+        return;
+    }
+    let count = |status: Status| list.iter().filter(|v| v.status == status).count();
+    let (vulnerable, mitigated, safe) = (count(Status::Vulnerable), count(Status::Mitigated), count(Status::NotAffected));
+    let color = if vulnerable > 0 { theme::HOT } else { theme::STORAGE };
+    let show_all = expert();
+    ui.column().w_fill().gap(8).p(12).rounded(8).bg(color.alpha(0.07)).children(|ui| {
+        ui.row().w_fill().gap(8).items_center().children(|ui| {
+            ui.icon(IconName::Shield).size(16).text_color(color);
+            ui.text(t!("vuln-title")).font_semibold().w_fill();
+            if vulnerable > 0 {
+                drop(ui.badge(t!("vuln-count-vulnerable", count = vulnerable)).danger());
+            }
+            if mitigated > 0 {
+                drop(ui.badge(t!("vuln-count-mitigated", count = mitigated)).success());
+            }
+            if safe > 0 {
+                ui.badge(t!("vuln-count-safe", count = safe));
+            }
+        });
+        ui.text(t!("vuln-description")).text_sm().muted();
+        ui.column().w_fill().gap(4).children(|ui| {
+            for item in list.iter().filter(|v| show_all || v.status != Status::NotAffected) {
+                ui.row().w_fill().gap(8).items_center().children(|ui| {
+                    ui.text(&item.name).text_sm().w_fill().tooltip(&item.detail);
+                    let badge = ui.badge(i18n::text(item.status.id())).tooltip(&item.detail);
+                    match item.status {
+                        Status::Vulnerable => drop(badge.danger()),
+                        Status::Mitigated => drop(badge.success()),
+                        Status::Unknown => drop(badge.warning()),
+                        Status::NotAffected => drop(badge),
+                    }
+                });
+            }
+        });
+        if list.iter().any(security::Vulnerability::needs_microcode) {
+            ui.row().w_fill().gap(8).items_start().children(|ui| {
+                ui.icon(IconName::Lightbulb).size(14).text_color(theme::WARM);
+                ui.text(t!("vuln-microcode")).text_sm().w_fill();
             });
         }
     });
@@ -224,7 +321,7 @@ fn attached_inputs(ui: &mut Ui<'_>, node: &Node) {
 }
 
 fn capabilities(ui: &mut Ui<'_>, node: &Node, detailed: bool) {
-    if node.caps.is_empty() || (node.class == Class::Processor && !detailed) {
+    if node.caps.is_empty() || !expert() || (node.class == Class::Processor && !detailed) {
         return;
     }
     ui.collapsible(t!("card-capabilities", count = node.caps.len())).default_open(detailed).children(|ui| {

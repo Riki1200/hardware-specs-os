@@ -50,9 +50,12 @@ about 300 ms.
   devices running with fewer lanes than they support, RAM running below its rated speed, and hardware changes.
   New alerts also show as a notification, and the bell in the header lists them all.
 - **Processor**: per-thread load and frequency bars (performance and efficiency cores are colored apart on
-  hybrid CPUs), usage history, the cache hierarchy, and every CPU flag
-  sorted by purpose (vector/SIMD, cryptography, security, virtualization, power, memory, monitoring) with
-  a chart and a short explanation of each group.
+  hybrid CPUs), usage history and a cache table. An "at a glance" card shows the x86-64 microarchitecture
+  level and whether key features such as AVX2, AVX-512, AES-NI and hardware virtualization are present, each
+  with a line on what it is for. The processor security panel lists known hardware flaws (Spectre, Meltdown,
+  SRSO and others) as mitigated, not affected or vulnerable, as reported by the kernel, and says when a BIOS or
+  microcode update is needed. Every CPU flag is sorted by purpose (vector/SIMD, cryptography, security,
+  virtualization, power, memory, monitoring), with vector extensions grouped by family in generation order.
 - **Memory**: installed, usable and maximum capacity, a visual map of the DIMM slots, the channel layout
   (single or dual channel) and configured versus rated speed, and a chart of how RAM is split between
   applications, cache and free memory.
@@ -84,11 +87,14 @@ about 300 ms.
   as a classic tree, an interactive graph, or grouped by category with charts and filters. In the graph you can drag to pan, use `Ctrl` + scroll
   to zoom, click a device to see its details, and expand or collapse branches with the `+N` badges or a
   double-click.
+- Simple and expert detail levels. Simple, the default, shows short product names and plain-language values
+  such as "PCIe 4.0 ×16 · 31.5 GB/s", and every technical field has an ⓘ explaining it. Expert adds bus
+  addresses, IDs, IRQs, raw flag lists and every other field.
 - A command palette (`Ctrl+K`) to jump to any page or device and run any action, search on every page,
   copy a plain-text summary, export the tree as JSON (`Ctrl+E`), and save a styled HTML report of the
   whole machine from the menu.
-- A settings sheet for language, appearance, refresh rate (real time, balanced or power saver), alerts and a
-  compact sidebar. Sampling slows down while the window is in the background.
+- A settings sheet for language, appearance, detail level, refresh rate (real time, balanced or power saver),
+  alerts and a compact sidebar. Sampling slows down while the window is in the background.
 - Light, dark and system appearance, and six languages, all remembered between sessions.
 
 ## Windows and macOS
@@ -215,7 +221,7 @@ working.
 | --- | --- |
 | Device tree | Walks `/sys/devices` and classifies each node by subsystem: PCI, USB, NVMe, block, network, DRM, sound, Bluetooth, power supply, MMC, PnP, PCMCIA, virtio, Thunderbolt and device tree platforms |
 | Names | `pci.ids` and `usb.ids`, from `/usr/share/hwdata` when present, otherwise the embedded copies |
-| Processor | `/proc/cpuinfo` and the `cpu*/topology`, `cache` and `cpufreq` directories in sysfs |
+| Processor | `/proc/cpuinfo`, the `cpu*/topology`, `cache` and `cpufreq` directories in sysfs, and `cpu/vulnerabilities` |
 | Disks and partitions | sysfs block devices, the udev database in `/run/udev/data` and `/proc/self/mounts` |
 | Network | sysfs, `getifaddrs` and the `ETHTOOL_GDRVINFO` ioctl |
 | Monitors | EDID blobs from the DRM connectors |
@@ -260,8 +266,8 @@ Device descriptions, property names and values come from the scanner in English 
 
 ## Settings
 
-Open the settings sheet with the gear button at the bottom of the sidebar. Language, appearance, refresh rate,
-alerts, the compact sidebar, pinned sensors and the device view (tree, graph or categories) are saved to
+Open the settings sheet with the gear button at the bottom of the sidebar. Language, appearance, detail level,
+refresh rate, alerts, the compact sidebar, pinned sensors and the device view (tree, graph or categories) are saved to
 `$XDG_CONFIG_HOME/hardware-specs-os/settings.conf` (`~/.config/hardware-specs-os/settings.conf` by default,
 `%APPDATA%\hardware-specs-os` on Windows and `~/Library/Application Support/hardware-specs-os` on macOS). The
 hardware reference used to detect changes is saved next to it as `baseline.txt`, and benchmark results as

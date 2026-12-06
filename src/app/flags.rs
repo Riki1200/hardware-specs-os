@@ -163,24 +163,48 @@ pub fn x86_level(flags: &[&str]) -> Option<u8> {
 
 pub struct Feature {
     pub label: &'static str,
+    pub id: &'static str,
     pub present: bool,
 }
 
 pub fn essentials(flags: &[&str]) -> Vec<Feature> {
     let any = |list: &[&str]| list.iter().any(|f| flags.contains(f));
-    let checks: &[(&'static str, &[&str])] = if flags.contains(&"lm") || flags.contains(&"sse2") {
+    let checks: &[(&'static str, &'static str, &[&str])] = if flags.contains(&"lm") || flags.contains(&"sse2") {
         &[
-            ("SSE4.2", &["sse4_2"]),
-            ("AVX2", &["avx2"]),
-            ("AVX-512", &["avx512f"]),
-            ("AES-NI", &["aes"]),
-            ("SHA", &["sha_ni"]),
-            ("VT-x / AMD-V", &["vmx", "svm"]),
+            ("SSE4.2", "feature-sse42", &["sse4_2"]),
+            ("AVX2", "feature-avx2", &["avx2"]),
+            ("AVX-512", "feature-avx512", &["avx512f"]),
+            ("AES-NI", "feature-aes", &["aes"]),
+            ("SHA", "feature-sha", &["sha_ni"]),
+            ("VT-x / AMD-V", "feature-virtualization", &["vmx", "svm"]),
         ]
     } else {
-        &[("NEON", &["asimd", "neon"]), ("SVE", &["sve"]), ("AES", &["aes"]), ("SHA-2", &["sha2"]), ("CRC32", &["crc32"])]
+        &[
+            ("NEON", "feature-neon", &["asimd", "neon"]),
+            ("SVE", "feature-sve", &["sve"]),
+            ("AES", "feature-aes", &["aes"]),
+            ("SHA-2", "feature-sha", &["sha2"]),
+            ("CRC32", "feature-crc32", &["crc32"]),
+        ]
     };
-    checks.iter().map(|(label, keys)| Feature { label, present: any(keys) }).collect()
+    checks.iter().map(|(label, id, keys)| Feature { label, id, present: any(keys) }).collect()
+}
+
+pub fn best_vector(flags: &[&str]) -> Option<&'static str> {
+    let has = |prefix: &str| flags.iter().any(|f| f.starts_with(prefix));
+    [
+        ("amx", "AMX"),
+        ("avx512", "AVX-512"),
+        ("avx2", "AVX2"),
+        ("avx", "AVX"),
+        ("sve", "SVE"),
+        ("asimd", "NEON"),
+        ("sse4_2", "SSE4.2"),
+        ("sse2", "SSE2"),
+    ]
+    .into_iter()
+    .find(|(prefix, _)| has(prefix))
+    .map(|(_, name)| name)
 }
 
 #[cfg(test)]
@@ -223,5 +247,8 @@ mod tests {
         let features = essentials(&v3);
         assert!(features.iter().any(|f| f.label == "AVX2" && f.present));
         assert!(features.iter().any(|f| f.label == "AVX-512" && !f.present));
+        assert_eq!(best_vector(&v3), Some("AVX2"));
+        assert_eq!(best_vector(&["asimd", "aes"]), Some("NEON"));
+        assert_eq!(best_vector(&["fpu"]), None);
     }
 }

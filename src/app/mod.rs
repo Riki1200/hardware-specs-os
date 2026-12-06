@@ -15,6 +15,7 @@ mod pages;
 mod palette;
 mod report;
 mod sections;
+mod security;
 mod sidebar;
 mod theme;
 mod widgets;
@@ -330,6 +331,12 @@ impl HwApp {
                 }
             }
             Action::ToggleSidebar => self.toggle_sidebar(ui),
+            Action::ToggleDetail => {
+                self.settings.expert = !self.settings.expert;
+                self.save_settings(ui);
+                let mode = if self.settings.expert { "detail-expert" } else { "detail-simple" };
+                ui.toast(t!("toast-detail", mode = i18n::text(mode)));
+            }
             Action::Settings => ui.open_dialog(SETTINGS_DIALOG),
             Action::Benchmark => {
                 self.page = Page::Benchmark;
@@ -521,6 +528,7 @@ impl HwApp {
 
 impl App for HwApp {
     fn ui(&mut self, ui: &mut Ui<'_>) {
+        cards::set_expert(self.settings.expert);
         if !self.started {
             self.started = true;
             self.start_scan(ui, false);
@@ -644,6 +652,28 @@ mod tests {
             );
         }
         i18n::install(i18n::DEFAULT_LANGUAGE);
+    }
+
+    #[test]
+    fn switches_between_simple_and_expert_detail() {
+        let _guard = language_lock();
+        i18n::install(i18n::DEFAULT_LANGUAGE);
+        let scan = scan::scan(None);
+        let has_flags = scan.root.flatten().iter().any(|n| n.class == crate::model::Class::Processor && !n.caps.is_empty());
+        let mut screen = Screen::new(cpui::Appearance::Dark);
+        let mut simple = app(i18n::DEFAULT_LANGUAGE, Some(&scan));
+        simple.page = Page::Processor;
+        let labels = screen.render(&mut simple);
+        let mut expert = app(i18n::DEFAULT_LANGUAGE, Some(&scan));
+        expert.page = Page::Processor;
+        expert.settings.expert = true;
+        let expert_labels = screen.render(&mut expert);
+        if has_flags {
+            assert!(labels.iter().any(|l| l == &i18n::text("flags-simple-hint")));
+            assert!(!expert_labels.iter().any(|l| l == &i18n::text("flags-simple-hint")));
+            assert!(expert_labels.iter().any(|l| l == &i18n::text("flags-family-other")));
+        }
+        cards::set_expert(false);
     }
 
     #[test]
