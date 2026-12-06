@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.10.0.schema.json
 PackageIdentifier: Riki1200.HardwareSpecsOS
-PackageVersion: 0.6.0
+PackageVersion: 0.7.0
 InstallerType: inno
 Scope: user
 InstallModes:
@@ -9,10 +9,10 @@ InstallModes:
 UpgradeBehavior: install
 Installers:
   - Architecture: x64
-    InstallerUrl: https://github.com/Riki1200/hardware-specs-os/releases/download/v0.6.0/hardware-specs-os-0.6.0-windows-x86_64-setup.exe
-    InstallerSha256: 
+    InstallerUrl: https://github.com/Riki1200/hardware-specs-os/releases/download/v0.7.0/hardware-specs-os-0.7.0-windows-x86_64-setup.exe
+    InstallerSha256: 47B05D3A085EA196F7BE92D6D7E54A73A0B1BDCEE3BB19057C73CA2D82DC194B
   - Architecture: arm64
-    InstallerUrl: https://github.com/Riki1200/hardware-specs-os/releases/download/v0.6.0/hardware-specs-os-0.6.0-windows-arm64-setup.exe
-    InstallerSha256: 
+    InstallerUrl: https://github.com/Riki1200/hardware-specs-os/releases/download/v0.7.0/hardware-specs-os-0.7.0-windows-arm64-setup.exe
+    InstallerSha256: 9E9443266FD97690A5260D636371C970F812C4B1CB3A770145268FE8FE6CAA84
 ManifestType: installer
 ManifestVersion: 1.10.0
