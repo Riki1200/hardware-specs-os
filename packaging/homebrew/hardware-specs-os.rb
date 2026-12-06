@@ -1,6 +1,6 @@
 cask "hardware-specs-os" do
-  version "0.5.0"
-  sha256 "79d17bcadeb44d40cd25531b366fa6b2058b2e84d75c7aeb5d1f71448386b9e1"
+  version "0.6.0"
+  sha256 ""
 
   url "https://github.com/Riki1200/hardware-specs-os/releases/download/v#{version}/hardware-specs-os-#{version}-macos-universal.dmg"
   name "Hardware Specs OS"
