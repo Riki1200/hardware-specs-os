@@ -807,4 +807,46 @@ mod tests {
         let icon = cpui::Bitmap::from_png(ICON).expect("icon decodes");
         assert_eq!(icon.size(), (256, 256));
     }
+
+    #[test]
+    #[ignore]
+    fn capture_screenshots() {
+        let _guard = language_lock();
+        let dir = std::env::var("SCREENSHOT_DIR").expect("SCREENSHOT_DIR");
+        let scan = scan::scan(None);
+        let mut app = app("en", Some(&scan));
+        for _ in 0..40 {
+            app.live.sample();
+            std::thread::sleep(Duration::from_millis(400));
+        }
+        let shots = [
+            ("overview", "en", cpui::Appearance::Dark, Page::Overview, 1320.0, 880.0),
+            ("overview-es", "es", cpui::Appearance::Dark, Page::Overview, 1320.0, 880.0),
+            ("overview-light", "en", cpui::Appearance::Light, Page::Overview, 1320.0, 880.0),
+            ("processor", "en", cpui::Appearance::Dark, Page::Processor, 1320.0, 880.0),
+            ("processor-full", "en", cpui::Appearance::Dark, Page::Processor, 1500.0, 4200.0),
+            ("storage", "en", cpui::Appearance::Dark, Page::Storage, 1320.0, 880.0),
+            ("graphics", "en", cpui::Appearance::Dark, Page::Graphics, 1320.0, 880.0),
+            ("devices", "en", cpui::Appearance::Dark, Page::Devices, 1320.0, 880.0),
+        ];
+        for (name, language, appearance, page, width, height) in shots {
+            i18n::install(language);
+            app.settings.language = language.into();
+            app.page = page;
+            let (light, dark) = theme::themes();
+            let theme = if appearance == cpui::Appearance::Light { light } else { dark };
+            let mut target = cpui::Offscreen::new(width, height, 1.0).expect("offscreen");
+            let mut ctx = cpui::Context::new(cpui::Theme { motion: 0.0, ..theme });
+            for _ in 0..4 {
+                ctx.frame(&mut target, &mut app);
+            }
+            let snap = target.snapshot();
+            let mut out = format!("P6\n{} {}\n255\n", snap.width, snap.height).into_bytes();
+            for px in &snap.pixels {
+                out.extend_from_slice(&[(px >> 16) as u8, (px >> 8) as u8, *px as u8]);
+            }
+            std::fs::write(format!("{dir}/{name}.ppm"), out).expect("write");
+        }
+        i18n::install(i18n::DEFAULT_LANGUAGE);
+    }
 }

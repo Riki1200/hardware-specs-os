@@ -320,6 +320,16 @@ cargo clippy --all-targets
 cargo test
 ```
 
+To refresh the README screenshots, render them from the real hardware into a folder and copy the ones you want into
+`docs/screenshots/`. The test samples live data for about 16 seconds first so the charts are filled in:
+
+```sh
+mkdir -p target/screens
+SCREENSHOT_DIR=$PWD/target/screens cargo test capture_screenshots -- --ignored
+```
+
+It writes PPM images; convert them with any image tool, for example `ffmpeg -i overview.ppm overview.png`.
+
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE). The embedded ID databases are used under the BSD-3-Clause license.

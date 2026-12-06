@@ -789,7 +789,7 @@ fn cache_table(ui: &mut Ui<'_>, caches: &[&Node]) {
             icon_chip(ui, IconName::Layers, theme::MEMORY, 14.0);
             ui.heading(t!("cache-title"));
         });
-        let columns = ["cache-total", "cache-per-instance", "cache-instances", "cache-ways"];
+        let columns = ["cache-total", "cache-layout", "cache-ways"];
         ui.row().w_fill().gap(8).children(|ui| {
             ui.text(t!("cache-level")).text_sm().muted().w(CACHE_NAME);
             for column in columns {
@@ -802,9 +802,13 @@ fn cache_table(ui: &mut Ui<'_>, caches: &[&Node]) {
                 let name = cache.description.as_deref().map(i18n::description).unwrap_or_else(|| cache.id.clone());
                 ui.text(name).text_sm().font_medium().w(CACHE_NAME);
                 ui.text(cache.size.map(format::bytes).unwrap_or_default()).text_sm().font_semibold().text_color(theme::MEMORY).w_fill();
-                for key in ["per_instance", "instances", "ways"] {
-                    ui.text(cache.config(key).unwrap_or("—")).text_sm().w_fill();
-                }
+                let layout = match (cache.config("instances"), cache.config("per_instance")) {
+                    (Some(count), Some(each)) => format!("{count} × {each}"),
+                    (None, Some(each)) => each.to_string(),
+                    _ => "—".to_string(),
+                };
+                ui.text(layout).text_sm().w_fill();
+                ui.text(cache.config("ways").unwrap_or("—")).text_sm().w_fill();
             });
         }
     });
