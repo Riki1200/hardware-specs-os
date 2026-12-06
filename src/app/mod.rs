@@ -71,6 +71,7 @@ struct HwApp {
     started: bool,
     live: Live,
     last_sample: Duration,
+    sampling: bool,
     selected: Option<usize>,
     query: String,
     show_bridges: bool,
@@ -111,6 +112,7 @@ impl HwApp {
             started: false,
             live: Live::new(),
             last_sample: Duration::ZERO,
+            sampling: true,
             selected: None,
             query: String::new(),
             show_bridges: false,
@@ -237,7 +239,7 @@ impl HwApp {
             interval = interval.max(BACKGROUND_INTERVAL);
         }
         let now = ui.elapsed();
-        if now.saturating_sub(self.last_sample) >= interval {
+        if self.sampling && now.saturating_sub(self.last_sample) >= interval {
             self.last_sample = now;
             self.live.sample();
             self.alerts_stale = true;
@@ -592,6 +594,7 @@ mod tests {
     fn app(language: &str, scan: Option<&Scan>) -> HwApp {
         let mut app = HwApp::new(Settings { language: language.into(), ..Settings::default() });
         app.started = true;
+        app.sampling = false;
         app.scan = scan.map(|s| Scan { root: s.root.clone(), smbios: s.smbios, count: s.count, millis: s.millis });
         app
     }
