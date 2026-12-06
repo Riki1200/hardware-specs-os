@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
+PackageIdentifier: Riki1200.HardwareSpecsOS
+PackageVersion: 0.5.0
+PackageLocale: en-US
+Publisher: Riki1200
+PublisherUrl: https://github.com/Riki1200
+PackageName: Hardware Specs OS
+PackageUrl: https://github.com/Riki1200/hardware-specs-os
+License: Apache-2.0
+LicenseUrl: https://github.com/Riki1200/hardware-specs-os/blob/main/LICENSE
+ShortDescription: Native hardware inspector with live sensors, alerts and benchmarks.
+Description: Shows the processor, memory, graphics, storage, network, audio and peripherals of the computer, with live activity, drive health, alerts and quick benchmarks.
+Tags:
+  - hardware
+  - system-information
+  - sensors
+  - benchmark
+  - smbios
+ReleaseNotesUrl: https://github.com/Riki1200/hardware-specs-os/releases/tag/v0.5.0
+ManifestType: defaultLocale
+ManifestVersion: 1.10.0

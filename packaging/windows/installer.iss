@@ -1,8 +1,17 @@
 #ifndef AppVersion
   #define AppVersion "0.0.0"
 #endif
+#ifndef Target
+  #define Target "x86_64-pc-windows-msvc"
+#endif
+#ifndef Platform
+  #define Platform "x86_64"
+#endif
+#ifndef Architecture
+  #define Architecture "x64compatible"
+#endif
 #ifndef SourceDir
-  #define SourceDir "..\..\target\x86_64-pc-windows-msvc\release"
+  #define SourceDir "..\..\target\" + Target + "\release"
 #endif
 #ifndef OutputDir
   #define OutputDir "..\..\dist"
@@ -19,10 +28,10 @@ DefaultGroupName=Hardware Specs OS
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
-ArchitecturesAllowed=x64compatible
-ArchitecturesInstallIn64BitMode=x64compatible
+ArchitecturesAllowed={#Architecture}
+ArchitecturesInstallIn64BitMode={#Architecture}
 OutputDir={#OutputDir}
-OutputBaseFilename=hardware-specs-os-{#AppVersion}-windows-x86_64-setup
+OutputBaseFilename=hardware-specs-os-{#AppVersion}-windows-{#Platform}-setup
 SetupIconFile=..\..\assets\icons\windows\hardware-specs-os.ico
 UninstallDisplayIcon={app}\hardware-specs-os.exe
 LicenseFile=..\..\LICENSE

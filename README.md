@@ -135,8 +135,8 @@ The binaries need glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or lat
 Debian and Ubuntu users can install the `.deb`, and Fedora and openSUSE users the `.rpm`, from the same
 release. For Arch Linux, [`packaging/aur/PKGBUILD`](packaging/aur/PKGBUILD) builds the package from source.
 
-On Windows, run `hardware-specs-os-*-windows-x86_64-setup.exe` to install it with a Start menu entry (no admin
-rights needed), or extract the `.zip` and run `hardware-specs-os.exe`.
+On Windows, run `hardware-specs-os-*-windows-x86_64-setup.exe` (or `windows-arm64` on ARM laptops) to install it
+with a Start menu entry (no admin rights needed), or extract the `.zip` and run `hardware-specs-os.exe`.
 
 On macOS, open `hardware-specs-os-*-macos-universal.dmg` and drag **Hardware Specs OS** to Applications. It runs
 natively on Apple silicon and Intel. The release build is not notarized, so the first time, right-click the app
@@ -156,6 +156,20 @@ cargo run --release
 
 The binary ends up at `target/release/hardware-specs-os` and can be copied anywhere: the PCI and USB name
 databases are embedded in it.
+
+## Package managers
+
+[`packaging/winget/`](packaging/winget) holds the winget manifests and
+[`packaging/homebrew/hardware-specs-os.rb`](packaging/homebrew/hardware-specs-os.rb) a Homebrew cask. After a
+release, refresh their versions and checksums with:
+
+```sh
+packaging/update-manifests.sh 0.5.0
+```
+
+Then submit the winget folder to [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) (for example
+with `wingetcreate submit packaging/winget`) and put the cask in a Homebrew tap. Homebrew expects casks to be
+signed and notarized, so publish the disk image built with your Developer ID before updating the cask.
 
 ## Signing the macOS app
 
@@ -282,7 +296,7 @@ src/
 locales/           Fluent translations
 data/              embedded pci.ids and usb.ids
 assets/icons/      application icon in every size and variant, plus .ico and .icns
-packaging/         desktop entry, install script, AUR package, Windows installer and macOS app bundle
+packaging/         desktop entry, install script, AUR, winget and Homebrew packages, Windows installer and macOS app bundle
 docs/screenshots/  images used in this README
 .github/workflows/ CI and release builds
 ```
@@ -290,7 +304,7 @@ docs/screenshots/  images used in this README
 ## Releases
 
 Pushing a tag such as `v0.5.0` runs the release workflow. It builds Linux archives, `.deb` and `.rpm` packages
-for x86-64 and ARM, a Windows installer and `.zip`, and a universal macOS disk image, and publishes them with
+for x86-64 and ARM, Windows installers and `.zip` files for x86-64 and ARM, and a universal macOS disk image, and publishes them with
 SHA-256 checksums as a GitHub release:
 
 ```sh

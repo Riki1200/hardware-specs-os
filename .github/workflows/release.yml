@@ -58,6 +58,16 @@ jobs:
           path: dist/*
 
   windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            platform: x86_64
+            architecture: x64compatible
+          - target: aarch64-pc-windows-msvc
+            platform: arm64
+            architecture: arm64
     runs-on: windows-latest
     defaults:
       run:
@@ -65,26 +75,30 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build --release --locked --target x86_64-pc-windows-msvc
+        with:
+          key: ${{ matrix.target }}
+      - run: cargo build --release --locked --target ${{ matrix.target }}
       - name: Install Inno Setup
         run: choco install innosetup -y --no-progress
       - name: Package
         run: |
           version="${GITHUB_REF_NAME#v}"
           [ "$GITHUB_REF_TYPE" = tag ] || version="$(git rev-parse --short HEAD)"
-          name="hardware-specs-os-${version}-windows-x86_64"
+          name="hardware-specs-os-${version}-windows-${{ matrix.platform }}"
           mkdir -p "dist/$name"
-          cp target/x86_64-pc-windows-msvc/release/hardware-specs-os.exe README.md LICENSE "dist/$name/"
+          cp target/${{ matrix.target }}/release/hardware-specs-os.exe README.md LICENSE "dist/$name/"
           (cd dist && 7z a -tzip "$name.zip" "$name" > /dev/null && rm -rf "$name")
           iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
           [ -x "$iscc" ] || iscc="$(command -v iscc)"
-          "$iscc" -Q "-DAppVersion=$version" packaging/windows/installer.iss
+          "$iscc" -Q "-DAppVersion=$version" "-DTarget=${{ matrix.target }}" "-DPlatform=${{ matrix.platform }}" "-DArchitecture=${{ matrix.architecture }}" packaging/windows/installer.iss
           cd dist
           for file in *.zip *.exe; do sha256sum "$file" > "$file.sha256"; done
       - uses: actions/upload-artifact@v4
         with:
-          name: windows-x86_64
+          name: windows-${{ matrix.platform }}
           path: dist/*
 
   macos:
