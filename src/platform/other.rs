@@ -90,3 +90,13 @@ pub fn smbios_table() -> Option<Vec<u8>> {
 pub fn boot() -> Boot {
     Boot::default()
 }
+
+pub fn attach_console() {}
+
+pub fn drive_logs() -> Vec<(String, Vec<u8>)> {
+    Vec::new()
+}
+
+pub fn memory_banks() -> Vec<crate::model::Node> {
+    Vec::new()
+}

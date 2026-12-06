@@ -1,5 +1,6 @@
 #![allow(deprecated)]
 
+use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_void};
 use std::process::Command;
 use std::sync::Mutex;
@@ -151,11 +152,24 @@ pub fn interfaces() -> Vec<InterfaceCounters> {
             continue;
         }
         let data = unsafe { &*entry.ifa_data.cast::<libc::if_data>() };
-        counters.push(InterfaceCounters { name, rx: u64::from(data.ifi_ibytes), tx: u64::from(data.ifi_obytes) });
+        let (rx, tx) = widen(&name, data.ifi_ibytes, data.ifi_obytes);
+        counters.push(InterfaceCounters { name, rx, tx });
     }
     unsafe { libc::freeifaddrs(list) };
     counters.sort_by(|a, b| a.name.cmp(&b.name));
     counters
+}
+
+fn widen(name: &str, rx: u32, tx: u32) -> (u64, u64) {
+    type Totals = HashMap<String, ([u32; 2], [u64; 2])>;
+    static TOTALS: Mutex<Option<Totals>> = Mutex::new(None);
+    let mut totals = TOTALS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let entry = totals.get_or_insert_with(HashMap::new).entry(name.to_string()).or_insert(([rx, tx], [u64::from(rx), u64::from(tx)]));
+    for (i, now) in [rx, tx].into_iter().enumerate() {
+        entry.1[i] += u64::from(now.wrapping_sub(entry.0[i]));
+        entry.0[i] = now;
+    }
+    (entry.1[0], entry.1[1])
 }
 
 fn c_text(chars: &[libc::c_char]) -> String {
@@ -184,7 +198,7 @@ pub fn mounted_disks() -> Vec<Disk> {
 }
 
 pub fn disk_counters() -> Vec<DiskCounters> {
-    Vec::new()
+    super::macos_iokit::disk_counters()
 }
 
 fn timebase() -> f64 {
@@ -229,11 +243,11 @@ pub fn process_units() -> ProcessUnits {
 }
 
 pub fn chips() -> Vec<Chip> {
-    Vec::new()
+    super::macos_iokit::chips()
 }
 
-pub fn temperatures(_chips: &[Chip]) -> (Option<f32>, Option<f32>) {
-    (None, None)
+pub fn temperatures(chips: &[Chip]) -> (Option<f32>, Option<f32>) {
+    super::macos_iokit::temperatures(chips)
 }
 
 pub fn batteries() -> (Vec<Battery>, Option<bool>) {
@@ -312,10 +326,23 @@ fn machine_node() -> Option<Node> {
     Some(node)
 }
 
+pub fn memory_banks() -> Vec<Node> {
+    output("system_profiler", &["-json", "SPMemoryDataType"])
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .map(|v| super::profiler::memory_banks(&v))
+        .unwrap_or_default()
+}
+
 pub fn smbios_table() -> Option<Vec<u8>> {
     None
 }
 
 pub fn boot() -> Boot {
     Boot::default()
+}
+
+pub fn attach_console() {}
+
+pub fn drive_logs() -> Vec<(String, Vec<u8>)> {
+    Vec::new()
 }

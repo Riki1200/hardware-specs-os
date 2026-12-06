@@ -217,6 +217,16 @@ fn disk_mounts(mounts: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+pub fn attach_console() {}
+
+pub fn drive_logs() -> Vec<(String, Vec<u8>)> {
+    Vec::new()
+}
+
+pub fn memory_banks() -> Vec<Node> {
+    Vec::new()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

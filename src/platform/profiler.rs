@@ -159,6 +159,64 @@ pub fn parse_pmset(text: &str) -> (Vec<Battery>, Option<bool>) {
     (batteries, on_ac)
 }
 
+fn size_bytes(text: &str) -> Option<f64> {
+    let mut parts = text.split_whitespace();
+    let value: f64 = parts.next()?.parse().ok()?;
+    let scale = match parts.next()? {
+        "TB" => 1u64 << 40,
+        "GB" => 1 << 30,
+        "MB" => 1 << 20,
+        _ => return None,
+    };
+    Some(value * scale as f64)
+}
+
+fn speed(text: &str) -> Option<String> {
+    text.split_whitespace().next().filter(|n| n.parse::<u32>().is_ok()).map(|n| format!("{n} MT/s"))
+}
+
+fn bank(index: usize, value: &Value, fallback_size: Option<&str>) -> Node {
+    let mut node = Node::new(Class::Memory, format!("bank:{index}"));
+    node.units = Units::Bytes;
+    let size = text(value, "dimm_size").or_else(|| fallback_size.map(str::to_string));
+    let kind = text(value, "dimm_type");
+    let rate = text(value, "dimm_speed").as_deref().and_then(speed);
+    match size.as_deref().and_then(size_bytes) {
+        Some(bytes) => {
+            node.size = Some(bytes);
+            let description = [kind.clone(), rate.clone()].into_iter().flatten().collect::<Vec<_>>().join(" ");
+            node.description = Some(if description.is_empty() { "Memory".into() } else { description });
+            node.vendor = text(value, "dimm_manufacturer");
+            node.product = text(value, "dimm_part_number").filter(|p| p != "-");
+            node.serial = text(value, "dimm_serial_number").filter(|s| s != "-");
+        }
+        None => {
+            node.description = Some("Empty slot".into());
+            node.set("state", "empty");
+        }
+    }
+    if let Some(slot) = text(value, "_name").filter(|n| n != "Memory") {
+        node.set("slot", slot);
+    }
+    if let Some(kind) = kind {
+        node.set("type", kind);
+    }
+    if let Some(rate) = rate {
+        node.set("speed", &rate);
+        node.set("configured_speed", rate);
+    }
+    node
+}
+
+pub fn memory_banks(root: &Value) -> Vec<Node> {
+    let section = root.get("SPMemoryDataType").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+    let slots: Vec<&Value> = section.iter().flat_map(items).collect();
+    if !slots.is_empty() {
+        return slots.iter().enumerate().map(|(i, v)| bank(i, v, None)).collect();
+    }
+    section.iter().enumerate().map(|(i, v)| bank(i, v, text(v, "SPMemoryDataType").as_deref())).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -201,5 +259,25 @@ mod tests {
         assert_eq!(on_ac, Some(false));
         assert_eq!((batteries[0].percent, batteries[0].status.as_deref()), (Some(0.85), Some("Discharging")));
         assert_eq!(parse_pmset("Now drawing from 'AC Power'\n"), (Vec::new(), Some(true)));
+    }
+
+    #[test]
+    fn reads_memory_on_apple_silicon_and_intel() {
+        let unified = serde_json::json!({"SPMemoryDataType": [
+            {"_name": "Memory", "SPMemoryDataType": "16 GB", "dimm_manufacturer": "Hynix", "dimm_type": "LPDDR5"}
+        ]});
+        let banks = memory_banks(&unified);
+        assert_eq!(
+            (banks.len(), banks[0].size, banks[0].description.as_deref()),
+            (1, Some(16.0 * 1024.0 * 1024.0 * 1024.0), Some("LPDDR5"))
+        );
+        let slots = serde_json::json!({"SPMemoryDataType": [{"_name": "Memory Slots", "_items": [
+            {"_name": "BANK 0/ChannelA-DIMM0", "dimm_size": "8 GB", "dimm_speed": "2667 MHz", "dimm_type": "DDR4", "dimm_manufacturer": "0x80CE"},
+            {"_name": "BANK 1/ChannelB-DIMM0", "dimm_size": "empty", "dimm_type": "empty"}
+        ]}]});
+        let banks = memory_banks(&slots);
+        assert_eq!(banks[0].config("configured_speed"), Some("2667 MT/s"));
+        assert_eq!(banks[0].config("slot"), Some("BANK 0/ChannelA-DIMM0"));
+        assert_eq!(banks[1].config("state"), Some("empty"));
     }
 }

@@ -1,0 +1,26 @@
+1 ICON "../../assets/icons/windows/hardware-specs-os.ico"
+
+1 VERSIONINFO
+FILEVERSION VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH, 0
+PRODUCTVERSION VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH, 0
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "hardware-specs-os"
+            VALUE "FileDescription", "Hardware Specs OS"
+            VALUE "FileVersion", VERSION_TEXT
+            VALUE "InternalName", "hardware-specs-os"
+            VALUE "OriginalFilename", "hardware-specs-os.exe"
+            VALUE "ProductName", "Hardware Specs OS"
+            VALUE "ProductVersion", VERSION_TEXT
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
+use std::sync::{Mutex, OnceLock};
 
 use windows_sys::Win32::Devices::DeviceAndDriverInstallation::{
     DICS_FLAG_GLOBAL, DIGCF_ALLCLASSES, DIGCF_PRESENT, DIREG_DEV, SP_DEVINFO_DATA, SPDRP_CLASS, SPDRP_DEVICEDESC, SPDRP_FRIENDLYNAME,
@@ -12,6 +13,10 @@ use windows_sys::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2,
 use windows_sys::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDriveStringsW, GetVolumeInformationW};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+};
+use windows_sys::Win32::System::Performance::{
+    PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA, PdhAddEnglishCounterW, PdhCollectQueryData,
+    PdhGetFormattedCounterArrayW, PdhOpenQueryW,
 };
 use windows_sys::Win32::System::Power::{CallNtPowerInformation, GetSystemPowerStatus, ProcessorInformation, SYSTEM_POWER_STATUS};
 use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
@@ -27,8 +32,8 @@ use windows_sys::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpeci
 
 use super::{Boot, Cache, CpuTimes, Host, InterfaceCounters, MemoryInfo, ProcessUnits, Processor};
 use crate::live::Disk;
-use crate::model::{Class, Node, Units};
-use crate::monitor::{Battery, Chip, CoreKind, DiskCounters, Gpu, ProcessSample};
+use crate::model::{Class, Node};
+use crate::monitor::{Battery, Chip, ChipKind, CoreKind, DiskCounters, Gpu, Kind, ProcessSample, Reading};
 
 const CURRENT_VERSION: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
 const CENTRAL_PROCESSOR: &str = r"HARDWARE\DESCRIPTION\System\CentralProcessor\0";
@@ -46,6 +51,8 @@ const FIRMWARE_UEFI: i32 = 2;
 const NO_BATTERY: u8 = 128;
 const CHARGING: u8 = 8;
 const UNKNOWN: u8 = 255;
+const THERMAL_COUNTER: &str = r"\Thermal Zone Information(*)\Temperature";
+const KELVIN: f64 = 273.15;
 
 #[link(name = "ntdll")]
 unsafe extern "system" {
@@ -209,7 +216,15 @@ pub fn interfaces() -> Vec<InterfaceCounters> {
     counters
 }
 
-pub fn mounted_disks() -> Vec<Disk> {
+struct Volume {
+    mount: String,
+    label: String,
+    filesystem: Option<String>,
+    size: f64,
+    free: f64,
+}
+
+fn volumes() -> Vec<Volume> {
     let mut buffer = [0u16; 512];
     let length = unsafe { GetLogicalDriveStringsW(buffer.len() as u32, buffer.as_mut_ptr()) } as usize;
     buffer[..length.min(buffer.len())]
@@ -238,16 +253,37 @@ pub fn mounted_disks() -> Vec<Disk> {
                     system.len() as u32,
                 )
             } != 0;
-            let mount = String::from_utf16_lossy(root);
-            let label = if named { from_wide(&label) } else { String::new() };
-            let source = if label.is_empty() { mount.clone() } else { label };
-            Some(Disk { mount, source, size: total as f64, used: (total - free) as f64 })
+            Some(Volume {
+                mount: String::from_utf16_lossy(root),
+                label: if named { from_wide(&label) } else { String::new() },
+                filesystem: Some(from_wide(&system)).filter(|f| named && !f.is_empty()),
+                size: total as f64,
+                free: free as f64,
+            })
+        })
+        .collect()
+}
+
+fn volume_list() -> Vec<super::windows_storage::VolumeInfo> {
+    volumes().into_iter().map(|v| (v.mount, v.label, v.filesystem)).collect()
+}
+
+pub fn mounted_disks() -> Vec<Disk> {
+    volumes()
+        .into_iter()
+        .map(|v| {
+            let source = if v.label.is_empty() { v.mount.clone() } else { v.label };
+            Disk { mount: v.mount, source, size: v.size, used: v.size - v.free }
         })
         .collect()
 }
 
 pub fn disk_counters() -> Vec<DiskCounters> {
-    Vec::new()
+    super::windows_storage::counters().into_iter().map(|(name, read, written)| DiskCounters { name, read, written }).collect()
+}
+
+pub fn drive_logs() -> Vec<(String, Vec<u8>)> {
+    super::windows_storage::nvme_logs()
 }
 
 fn page_size() -> f64 {
@@ -303,12 +339,78 @@ pub fn process_units() -> ProcessUnits {
     ProcessUnits { ticks_per_second: 1e7, page_size: page_size() }
 }
 
-pub fn chips() -> Vec<Chip> {
-    Vec::new()
+struct Thermal {
+    query: PDH_HQUERY,
+    counter: PDH_HCOUNTER,
 }
 
-pub fn temperatures(_chips: &[Chip]) -> (Option<f32>, Option<f32>) {
-    (None, None)
+unsafe impl Send for Thermal {}
+
+fn thermal() -> Option<&'static Mutex<Thermal>> {
+    static THERMAL: OnceLock<Option<Mutex<Thermal>>> = OnceLock::new();
+    THERMAL
+        .get_or_init(|| {
+            let mut query: PDH_HQUERY = null_mut();
+            let mut counter: PDH_HCOUNTER = null_mut();
+            let path = wide(THERMAL_COUNTER);
+            if unsafe { PdhOpenQueryW(null(), 0, &mut query) } != 0 {
+                return None;
+            }
+            if unsafe { PdhAddEnglishCounterW(query, path.as_ptr(), 0, &mut counter) } != 0 {
+                return None;
+            }
+            Some(Mutex::new(Thermal { query, counter }))
+        })
+        .as_ref()
+}
+
+fn thermal_zones() -> Vec<(String, f64)> {
+    let Some(thermal) = thermal() else {
+        return Vec::new();
+    };
+    let thermal = thermal.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if unsafe { PdhCollectQueryData(thermal.query) } != 0 {
+        return Vec::new();
+    }
+    let (mut size, mut count) = (0u32, 0u32);
+    let status = unsafe { PdhGetFormattedCounterArrayW(thermal.counter, PDH_FMT_DOUBLE, &mut size, &mut count, null_mut()) };
+    if status != PDH_MORE_DATA || size == 0 {
+        return Vec::new();
+    }
+    let slots = (size as usize).div_ceil(size_of::<PDH_FMT_COUNTERVALUE_ITEM_W>());
+    let mut items: Vec<PDH_FMT_COUNTERVALUE_ITEM_W> = (0..slots).map(|_| PDH_FMT_COUNTERVALUE_ITEM_W::default()).collect();
+    if unsafe { PdhGetFormattedCounterArrayW(thermal.counter, PDH_FMT_DOUBLE, &mut size, &mut count, items.as_mut_ptr()) } != 0 {
+        return Vec::new();
+    }
+    items
+        .iter()
+        .take(count as usize)
+        .filter(|item| item.FmtValue.CStatus == 0 && !item.szName.is_null())
+        .filter_map(|item| {
+            let kelvin = unsafe { item.FmtValue.Anonymous.doubleValue };
+            let celsius = kelvin - KELVIN;
+            let length = (0..).take_while(|&i| unsafe { *item.szName.add(i) } != 0).count();
+            let name = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(item.szName, length) });
+            (celsius > 0.0 && celsius < 150.0).then(|| (name.trim_start_matches(r"\_TZ.").to_string(), celsius))
+        })
+        .collect()
+}
+
+pub fn chips() -> Vec<Chip> {
+    let zones = thermal_zones();
+    if zones.is_empty() {
+        return Vec::new();
+    }
+    let readings = zones
+        .into_iter()
+        .map(|(name, celsius)| Reading { key: format!("acpitz/{name}"), label: name, kind: Kind::Temperature, value: celsius, limit: None })
+        .collect();
+    vec![Chip { id: "acpitz".into(), name: "acpitz".into(), kind: ChipKind::Board, device: None, readings }]
+}
+
+pub fn temperatures(chips: &[Chip]) -> (Option<f32>, Option<f32>) {
+    let hottest = chips.iter().flat_map(|c| &c.readings).map(|r| r.value as f32).reduce(f32::max);
+    (hottest, None)
 }
 
 pub fn batteries() -> (Vec<Battery>, Option<bool>) {
@@ -472,7 +574,6 @@ fn class_of(setup_class: &str) -> Option<(Class, &'static str)> {
         "Display" => (Class::Display, "Graphics"),
         "Monitor" => (Class::Monitor, "Monitor"),
         "Net" => (Class::Network, "Network interface"),
-        "DiskDrive" => (Class::Disk, "Disk"),
         "SCSIAdapter" | "HDC" => (Class::Storage, "Storage controller"),
         "MEDIA" => (Class::Multimedia, "Audio device"),
         "Camera" | "Image" => (Class::Multimedia, "Camera"),
@@ -574,10 +675,21 @@ pub fn devices() -> Vec<Node> {
         {
             edid.describe(&mut node);
         }
-        if class == Class::Disk {
-            node.units = Units::Bytes;
-        }
         nodes.push(node);
     }
+    let volumes = volume_list();
+    nodes.extend(super::windows_storage::disk_nodes(&volumes));
     nodes
+}
+
+pub fn attach_console() {
+    use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_OUTPUT_HANDLE};
+    let handle = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) };
+    if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+        unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
+    }
+}
+
+pub fn memory_banks() -> Vec<Node> {
+    Vec::new()
 }

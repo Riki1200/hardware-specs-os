@@ -73,7 +73,7 @@ pub fn read_smbios_elevated() -> Result<Vec<u8>, SmbiosError> {
 pub fn drive_logs() -> Vec<(String, Vec<u8>)> {
     let nvme = nvme::controllers(Path::new(NVME_CLASS)).into_iter().filter_map(|name| Some((name.clone(), nvme::read_log(&name).ok()?)));
     let ata = ata::drives(Path::new(BLOCK_CLASS)).into_iter().filter_map(|name| Some((name.clone(), ata::read_data(&name).ok()?)));
-    nvme.chain(ata).collect()
+    nvme.chain(ata).chain(platform::drive_logs()).collect()
 }
 
 pub fn read_health() -> Vec<(String, nvme::Health)> {
@@ -270,10 +270,15 @@ fn memory_node(table: &[Structure]) -> Node {
     node.units = Units::Bytes;
 
     let banks: Vec<MemoryDevice> = table.iter().filter(|s| s.kind == smbios::MEMORY_DEVICE).map(MemoryDevice::from_structure).collect();
-    if banks.is_empty() {
+    let platform_banks = if banks.is_empty() { platform::memory_banks() } else { Vec::new() };
+    if banks.is_empty() && platform_banks.is_empty() {
         node.size = online_memory().or_else(memory_total);
     } else {
-        node.children = banks.into_iter().enumerate().map(|(i, bank)| bank_node(i, bank)).collect();
+        node.children = if platform_banks.is_empty() {
+            banks.into_iter().enumerate().map(|(i, bank)| bank_node(i, bank)).collect()
+        } else {
+            platform_banks
+        };
         let installed: f64 = node.children.iter().filter_map(|b| b.size).sum();
         node.size = Some(installed);
         node.set("slots", node.children.len().to_string());

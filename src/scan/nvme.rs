@@ -153,7 +153,7 @@ pub fn decode(text: &str) -> Vec<(String, Health)> {
             }
             let bytes: Option<Vec<u8>> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(hex.get(i..i + 2)?, 16).ok()).collect();
             let bytes = bytes?;
-            let health = if name.starts_with("nvme") { Health::parse(&bytes)? } else { super::ata::parse(&bytes)? };
+            let health = if name.starts_with("sd") { super::ata::parse(&bytes)? } else { Health::parse(&bytes)? };
             Some((name.to_string(), health))
         })
         .collect()
@@ -167,6 +167,9 @@ pub fn controller_of(device: &str) -> Option<String> {
 }
 
 pub fn drive_of(device: &str) -> Option<String> {
+    if device.starts_with("PhysicalDrive") {
+        return Some(device.to_string());
+    }
     controller_of(device).or_else(|| {
         let name = device.strip_prefix("/dev/").unwrap_or(device);
         let rest = name.strip_prefix("sd")?;
@@ -243,5 +246,6 @@ mod tests {
         assert_eq!(drive_of("/dev/sdb").as_deref(), Some("sdb"));
         assert_eq!(drive_of("/dev/nvme1n1").as_deref(), Some("nvme1"));
         assert_eq!(drive_of("/dev/mmcblk0"), None);
+        assert_eq!(drive_of("PhysicalDrive2").as_deref(), Some("PhysicalDrive2"));
     }
 }

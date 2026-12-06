@@ -34,8 +34,12 @@ about 300 ms.
 | ![Sensors](docs/screenshots/sensors.png) | ![Activity](docs/screenshots/activity.png) |
 | **Instruction set extensions** | **Spanish interface** |
 | ![Instruction set extensions](docs/screenshots/processor-extensions.png) | ![Spanish interface](docs/screenshots/overview-es.png) |
-| **Command palette** | |
-| ![Command palette](docs/screenshots/palette.png) | |
+| **Command palette** | **Alerts and pinned sensors** |
+| ![Command palette](docs/screenshots/palette.png) | ![Alerts and pinned sensors](docs/screenshots/alerts.png) |
+| **Benchmark** | **Settings** |
+| ![Benchmark](docs/screenshots/benchmark.png) | ![Settings](docs/screenshots/settings.png) |
+| **Compare with another computer** | |
+| ![Compare with another computer](docs/screenshots/compare.png) | |
 
 ## Features
 
@@ -93,12 +97,15 @@ Windows and macOS builds are a preview. The interface is the same, but each syst
 
 | | Windows | macOS |
 | --- | --- | --- |
-| Machine, board, firmware and memory modules | SMBIOS through `GetSystemFirmwareTable`, no admin needed | Model and serial number only |
+| Machine, board, firmware and memory modules | SMBIOS through `GetSystemFirmwareTable`, no admin needed | Model, serial number and memory modules from `system_profiler` |
 | Processor | Registry, `cpuid` and `GetLogicalProcessorInformationEx`, including hybrid core types | `sysctl`, including performance and efficiency cores |
-| Devices | SetupAPI: graphics, monitors with EDID, network, disks, storage controllers, audio, USB, input, Bluetooth, batteries, printers | `system_profiler`: graphics, monitors, storage, network, audio and USB |
-| Live CPU, memory, network, disks and processes | Yes | Yes |
+| Devices | SetupAPI: graphics, monitors with EDID, network, storage controllers, audio, USB, input, Bluetooth, batteries, printers | `system_profiler`: graphics, monitors, storage, network, audio and USB |
+| Disks | Every physical drive with size, bus, SSD or HDD, and its volumes | Drives and volumes from `system_profiler` |
+| Live CPU, memory, network and processes | Yes | Yes |
+| Disk read and write activity | `IOCTL_DISK_PERFORMANCE` | IOKit block storage statistics |
+| Temperatures and fans | ACPI thermal zones (where the firmware exposes them) | Every SMC temperature and fan sensor, on Intel and Apple silicon |
+| Drive health | NVMe SMART log, no admin needed | No |
 | Battery | Charge and state | Charge and state |
-| Temperatures, fans, disk I/O and SMART | No | No |
 | NVIDIA load, VRAM, temperature and power | Yes, through `nvml.dll` | No |
 | Boot mode and Secure Boot | Yes | No |
 
@@ -125,10 +132,15 @@ cd hardware-specs-os-*/
 
 The binaries need glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or later).
 
-On Windows, extract `windows-x86_64.zip` and run `hardware-specs-os.exe`. On macOS, extract the
-`macos-arm64` (Apple silicon) or `macos-x86_64` (Intel) archive and run `./hardware-specs-os`. The macOS binary
-is not signed, so the first time you may need to allow it in **System Settings → Privacy & Security**, or run
-`xattr -d com.apple.quarantine hardware-specs-os`.
+Debian and Ubuntu users can install the `.deb`, and Fedora and openSUSE users the `.rpm`, from the same
+release. For Arch Linux, [`packaging/aur/PKGBUILD`](packaging/aur/PKGBUILD) builds the package from source.
+
+On Windows, run `hardware-specs-os-*-windows-x86_64-setup.exe` to install it with a Start menu entry (no admin
+rights needed), or extract the `.zip` and run `hardware-specs-os.exe`.
+
+On macOS, open `hardware-specs-os-*-macos-universal.dmg` and drag **Hardware Specs OS** to Applications. It runs
+natively on Apple silicon and Intel. The release build is not notarized, so the first time, right-click the app
+and choose **Open**, or allow it in **System Settings → Privacy & Security**.
 
 This installs the binary to `~/.local/bin`, plus the desktop entry and icons, so the app shows up in your
 launcher. Set `PREFIX=/usr/local` (with `sudo`) for a system-wide install. To run it without installing,
@@ -144,6 +156,25 @@ cargo run --release
 
 The binary ends up at `target/release/hardware-specs-os` and can be copied anywhere: the PCI and USB name
 databases are embedded in it.
+
+## Signing the macOS app
+
+On a Mac with Xcode command line tools and a Developer ID certificate in your keychain:
+
+```sh
+# once: save your notarization credentials in the keychain
+xcrun notarytool store-credentials hardware-specs-os \
+    --apple-id you@example.com --team-id TEAMID --password app-specific-password
+
+SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
+NOTARY_PROFILE=hardware-specs-os \
+packaging/macos/build-app.sh
+```
+
+This builds a universal binary, wraps it in `Hardware Specs OS.app`, signs it with the hardened runtime,
+creates a disk image, notarizes it and staples the ticket. The result is in `target/macos/`. Without
+`SIGN_IDENTITY` the app is only signed ad hoc, which is what the release workflow does. Set `BUNDLE_ID` to use
+your own bundle identifier.
 
 ## Command line
 
@@ -250,17 +281,17 @@ src/
   app/             interface: pages, cards, widgets, alerts, palette, sidebar and theme
 locales/           Fluent translations
 data/              embedded pci.ids and usb.ids
-assets/icons/      application icon in every size and variant
-packaging/         desktop entry and install script
+assets/icons/      application icon in every size and variant, plus .ico and .icns
+packaging/         desktop entry, install script, AUR package, Windows installer and macOS app bundle
 docs/screenshots/  images used in this README
 .github/workflows/ CI and release builds
 ```
 
 ## Releases
 
-Pushing a tag such as `v0.5.0` runs the release workflow. It builds `linux-x86_64`, `linux-arm64`,
-`windows-x86_64`, `macos-arm64` and `macos-x86_64` binaries and publishes them, with SHA-256 checksums, as a
-GitHub release:
+Pushing a tag such as `v0.5.0` runs the release workflow. It builds Linux archives, `.deb` and `.rpm` packages
+for x86-64 and ARM, a Windows installer and `.zip`, and a universal macOS disk image, and publishes them with
+SHA-256 checksums as a GitHub release:
 
 ```sh
 git tag v0.5.0

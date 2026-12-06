@@ -1,0 +1,43 @@
+pkgname=hardware-specs-os
+pkgver=0.5.0
+pkgrel=1
+pkgdesc="Native hardware inspector with a GPU-accelerated interface"
+arch=('x86_64' 'aarch64')
+url="https://github.com/Riki1200/hardware-specs-os"
+license=('Apache-2.0')
+depends=('gcc-libs' 'glibc' 'fontconfig' 'libxkbcommon' 'wayland' 'hicolor-icon-theme')
+optdepends=('polkit: read SMBIOS and drive health')
+makedepends=('cargo' 'git')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+prepare() {
+    cd "$pkgname-$pkgver"
+    export RUSTUP_TOOLCHAIN=stable
+    cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+    cd "$pkgname-$pkgver"
+    export RUSTUP_TOOLCHAIN=stable
+    export CARGO_TARGET_DIR=target
+    cargo build --frozen --release
+}
+
+check() {
+    cd "$pkgname-$pkgver"
+    export RUSTUP_TOOLCHAIN=stable
+    cargo test --frozen --release
+}
+
+package() {
+    cd "$pkgname-$pkgver"
+    install -Dm755 target/release/hardware-specs-os "$pkgdir/usr/bin/hardware-specs-os"
+    install -Dm644 packaging/hardware-specs-os.desktop "$pkgdir/usr/share/applications/hardware-specs-os.desktop"
+    install -Dm644 assets/icons/hardware-specs-os.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/hardware-specs-os.svg"
+    install -Dm644 assets/icons/hardware-specs-os-symbolic.svg "$pkgdir/usr/share/icons/hicolor/symbolic/apps/hardware-specs-os-symbolic.svg"
+    for size in 16 24 32 48 64 128 256 512; do
+        install -Dm644 "assets/icons/png/$size.png" "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/hardware-specs-os.png"
+    done
+    install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

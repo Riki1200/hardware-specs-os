@@ -2,6 +2,8 @@
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "macos")]
+mod macos_iokit;
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 mod other;
 #[cfg(any(target_os = "macos", test))]
@@ -10,6 +12,8 @@ mod profiler;
 mod unix;
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+mod windows_storage;
 
 #[cfg(target_os = "linux")]
 pub use linux::*;

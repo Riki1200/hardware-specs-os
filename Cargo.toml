@@ -10,9 +10,54 @@ repository = "https://github.com/Riki1200/hardware-specs-os"
 keywords = ["hardware", "linux", "sysinfo", "smbios", "gui"]
 categories = ["command-line-utilities", "gui", "hardware-support"]
 
+[package.metadata.deb]
+maintainer = "hardware-specs-os maintainers"
+section = "utils"
+priority = "optional"
+depends = "$auto"
+recommends = "policykit-1"
+extended-description = "Shows the processor, memory, graphics, storage, network, audio, peripherals and sensors of the computer, with live activity, alerts and benchmarks."
+assets = [
+    ["target/release/hardware-specs-os", "usr/bin/", "755"],
+    ["packaging/hardware-specs-os.desktop", "usr/share/applications/", "644"],
+    ["assets/icons/hardware-specs-os.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
+    ["assets/icons/hardware-specs-os-symbolic.svg", "usr/share/icons/hicolor/symbolic/apps/", "644"],
+    ["assets/icons/png/16.png", "usr/share/icons/hicolor/16x16/apps/hardware-specs-os.png", "644"],
+    ["assets/icons/png/24.png", "usr/share/icons/hicolor/24x24/apps/hardware-specs-os.png", "644"],
+    ["assets/icons/png/32.png", "usr/share/icons/hicolor/32x32/apps/hardware-specs-os.png", "644"],
+    ["assets/icons/png/48.png", "usr/share/icons/hicolor/48x48/apps/hardware-specs-os.png", "644"],
+    ["assets/icons/png/64.png", "usr/share/icons/hicolor/64x64/apps/hardware-specs-os.png", "644"],
+    ["assets/icons/png/128.png", "usr/share/icons/hicolor/128x128/apps/hardware-specs-os.png", "644"],
+    ["assets/icons/png/256.png", "usr/share/icons/hicolor/256x256/apps/hardware-specs-os.png", "644"],
+    ["assets/icons/png/512.png", "usr/share/icons/hicolor/512x512/apps/hardware-specs-os.png", "644"],
+    ["README.md", "usr/share/doc/hardware-specs-os/", "644"],
+]
+
+[package.metadata.generate-rpm]
+assets = [
+    { source = "target/release/hardware-specs-os", dest = "/usr/bin/hardware-specs-os", mode = "755" },
+    { source = "packaging/hardware-specs-os.desktop", dest = "/usr/share/applications/hardware-specs-os.desktop", mode = "644" },
+    { source = "assets/icons/hardware-specs-os.svg", dest = "/usr/share/icons/hicolor/scalable/apps/hardware-specs-os.svg", mode = "644" },
+    { source = "assets/icons/hardware-specs-os-symbolic.svg", dest = "/usr/share/icons/hicolor/symbolic/apps/hardware-specs-os-symbolic.svg", mode = "644" },
+    { source = "assets/icons/png/16.png", dest = "/usr/share/icons/hicolor/16x16/apps/hardware-specs-os.png", mode = "644" },
+    { source = "assets/icons/png/24.png", dest = "/usr/share/icons/hicolor/24x24/apps/hardware-specs-os.png", mode = "644" },
+    { source = "assets/icons/png/32.png", dest = "/usr/share/icons/hicolor/32x32/apps/hardware-specs-os.png", mode = "644" },
+    { source = "assets/icons/png/48.png", dest = "/usr/share/icons/hicolor/48x48/apps/hardware-specs-os.png", mode = "644" },
+    { source = "assets/icons/png/64.png", dest = "/usr/share/icons/hicolor/64x64/apps/hardware-specs-os.png", mode = "644" },
+    { source = "assets/icons/png/128.png", dest = "/usr/share/icons/hicolor/128x128/apps/hardware-specs-os.png", mode = "644" },
+    { source = "assets/icons/png/256.png", dest = "/usr/share/icons/hicolor/256x256/apps/hardware-specs-os.png", mode = "644" },
+    { source = "assets/icons/png/512.png", dest = "/usr/share/icons/hicolor/512x512/apps/hardware-specs-os.png", mode = "644" },
+]
+
+[package.metadata.generate-rpm.recommends]
+polkit = "*"
+
 [dependencies]
 cpui = { git = "https://github.com/DEEIX-AI/cpui", rev = "3b6677a15e038d70239e98792c002d9a9f5b075e", features = ["i18n", "png"] }
 serde_json = "1"
+
+[build-dependencies]
+embed-resource = "3"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -24,8 +69,12 @@ windows-sys = { version = "0.61", features = [
     "Win32_NetworkManagement_IpHelper",
     "Win32_NetworkManagement_Ndis",
     "Win32_Networking_WinSock",
+    "Win32_Security",
     "Win32_Storage_FileSystem",
+    "Win32_System_Console",
     "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_IO",
+    "Win32_System_Performance",
     "Win32_System_LibraryLoader",
     "Win32_System_Power",
     "Win32_System_ProcessStatus",
