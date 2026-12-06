@@ -139,7 +139,10 @@ impl HwApp {
     fn sensors_view(&mut self, ui: &mut Ui<'_>, root: &Node, toggled: &mut Option<String>) {
         let query = self.query.trim().to_lowercase();
         let matches = |chip: &Chip, reading: &Reading| {
-            query.is_empty() || reading.label.to_lowercase().contains(&query) || chip.name.to_lowercase().contains(&query)
+            query.is_empty()
+                || reading.label.to_lowercase().contains(&query)
+                || i18n::sensor_label(&reading.label).to_lowercase().contains(&query)
+                || chip.name.to_lowercase().contains(&query)
         };
         let chips: Vec<(&Chip, Vec<&Reading>)> = self
             .live
@@ -170,7 +173,12 @@ impl HwApp {
         ui.fit_grid(200.0).w_fill().gap(16).children(|ui| {
             if let Some(hot) = hottest {
                 let color = reading_color(hot, theme::HOT);
-                stat_tile(ui, t!("sensors-hottest", label = hot.label.as_str()).to_string(), reading_value(hot), color);
+                stat_tile(
+                    ui,
+                    t!("sensors-hottest", label = i18n::sensor_label(&hot.label).as_str()).to_string(),
+                    reading_value(hot),
+                    color,
+                );
             }
             stat_tile(ui, i18n::text("sensors-count"), all.len().to_string(), theme::PLATFORM);
             if !fans.is_empty() {
@@ -265,7 +273,7 @@ impl HwApp {
                     ui.column().w_fill().gap(5).children(|ui| {
                         ui.row().w_fill().gap(8).items_center().children(|ui| {
                             dot(ui, accent);
-                            ui.text(&reading.label).text_sm().font_medium().truncate().w_fill();
+                            ui.text(i18n::sensor_label(&reading.label)).text_sm().font_medium().truncate().w_fill().tooltip(&reading.label);
                             ui.text(i18n::text(kind_key(reading.kind))).text_sm().muted();
                             ui.text(reading_value(reading)).text_sm().mono().font_semibold().text_color(reading_color(reading, color));
                             let key = pin_key(chip, reading);
@@ -291,7 +299,7 @@ impl HwApp {
         toggled
     }
 
-    pub(super) fn pinned(&mut self, ui: &mut Ui<'_>) {
+    pub(super) fn pinned(&mut self, ui: &mut Ui<'_>, root: &Node) {
         if self.settings.pinned.is_empty() {
             return;
         }
@@ -309,8 +317,8 @@ impl HwApp {
                         ui.row().w_fill().gap(8).items_center().children(|ui| {
                             dot(ui, accent);
                             ui.column().w_fill().gap(0).children(|ui| {
-                                ui.text(&reading.label).font_medium().truncate().w_fill();
-                                ui.text(&chip.name).text_sm().muted().truncate().w_fill();
+                                ui.text(i18n::sensor_label(&reading.label)).font_medium().truncate().w_fill();
+                                ui.text(chip_title(chip, root)).text_sm().muted().truncate().w_fill();
                             });
                             let button = ui.button(t!("sensors-unpin")).icon(IconName::Close).icon_only().small().ghost();
                             if button.tooltip(t!("sensors-unpin")).clicked() {
@@ -439,7 +447,7 @@ fn battery_card(ui: &mut Ui<'_>, battery: &Battery) {
                 }
                 ui.flow().gap(6).children(|ui| {
                     if let Some(status) = &battery.status {
-                        ui.badge(i18n::value(status)).icon(IconName::Zap);
+                        ui.badge(super::cards::sentence_case(i18n::value(status))).icon(IconName::Zap);
                     }
                     if let Some(technology) = &battery.technology {
                         ui.badge(technology);

@@ -76,6 +76,7 @@ struct HwApp {
     last_sample: Duration,
     sampling: bool,
     sidebar_peek: bool,
+    shown_page: Option<Page>,
     selected: Option<usize>,
     query: String,
     show_bridges: bool,
@@ -118,6 +119,7 @@ impl HwApp {
             last_sample: Duration::ZERO,
             sampling: true,
             sidebar_peek: false,
+            shown_page: None,
             selected: None,
             query: String::new(),
             show_bridges: false,
@@ -573,12 +575,15 @@ impl App for HwApp {
             self.sidebar(ui, scan.as_ref());
             ui.container(Style::default().w(1).h_fill().bg(border));
             let (padding_x, padding_y, gap) = if layout::narrow_window(ui) { (16, 16, 16) } else { (36, 28, 24) };
-            ui.scroll().fill().children(|ui| {
+            let (_, content) = ui.scroll().fill().children_with_response(|ui| {
                 ui.column().w_fill().px(padding_x).py(padding_y).gap(gap).children(|ui| {
                     self.header(ui, scan.as_ref());
                     self.body(ui, scan.as_ref());
                 });
             });
+            if self.shown_page.replace(self.page) != Some(self.page) {
+                ui.set_scroll_offset(&content, 0.0);
+            }
         });
         self.scan = scan;
     }
@@ -587,6 +592,7 @@ impl App for HwApp {
 fn error_text(error: &SmbiosError) -> String {
     match error {
         SmbiosError::Cancelled => i18n::text("error-cancelled"),
+        SmbiosError::Sandboxed => i18n::text("error-sandboxed"),
         SmbiosError::Launch(e) => t!("error-launch", reason = e.to_string()).to_string(),
         SmbiosError::Failed(reason) => t!("error-failed", reason = reason.as_str()).to_string(),
     }
@@ -827,7 +833,7 @@ mod tests {
         sensors.live.batteries =
             vec![crate::monitor::Battery { name: "BAT0".into(), percent: Some(42.0), system: true, ..Default::default() }];
         let labels = screen.render(&mut sensors);
-        assert!(labels.iter().any(|l| l == "Tctl"));
+        assert!(labels.iter().any(|l| l == &i18n::sensor_label("Tctl")));
         assert!(labels.iter().any(|l| l == &i18n::text("sensors-batteries")));
     }
 

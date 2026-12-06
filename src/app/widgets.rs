@@ -14,6 +14,8 @@ pub fn icon_chip(ui: &mut Ui<'_>, icon: IconName, color: Color, size: f32) {
     });
 }
 
+const RING_GLOW_FROM: f32 = 0.1;
+
 pub fn ring(ui: &mut Ui<'_>, key: &str, fraction: f32, value: String, label: String, color: Color) {
     let shown = ui.animate(("ring", key), fraction.clamp(0.0, 1.0));
     ui.canvas(RING_SIZE, RING_SIZE).paint(move |p| {
@@ -29,7 +31,9 @@ pub fn ring(ui: &mut Ui<'_>, key: &str, fraction: f32, value: String, label: Str
         if shown > 0.002 {
             let mut arc = Path::new();
             arc.arc(center, radius, start, start + sweep * shown);
-            p.stroke_path(&arc, StrokeStyle::new(RING_STROKE + 8.0).cap(LineCap::Round), color.alpha(0.18));
+            if shown >= RING_GLOW_FROM {
+                p.stroke_path(&arc, StrokeStyle::new(RING_STROKE + 8.0).cap(LineCap::Round), color.alpha(0.18));
+            }
             p.stroke_path(&arc, style, color);
         }
         let (foreground, muted_foreground) = (p.theme().foreground, p.theme().muted_foreground);
@@ -57,12 +61,13 @@ pub fn sparkline(ui: &mut Ui<'_>, series: &[Series<'_>], capacity: usize, scale:
             let y = (h * i as f32 / 4.0).round() + 0.5;
             p.line((0.0, y), (w, y), 1.0, grid);
         }
-        let step = w / (capacity.max(2) - 1) as f32;
+        let filled = series.iter().map(|(v, _)| v.len()).max().unwrap_or(0).clamp(2, capacity.max(2));
+        let step = w / (filled - 1) as f32;
         for (values, color) in &series {
             if values.len() < 2 {
                 continue;
             }
-            let x0 = w - step * (values.len() - 1) as f32;
+            let x0 = (w - step * (values.len() - 1) as f32).max(0.0);
             let point = |i: usize, v: f32| (x0 + step * i as f32, h - 2.0 - (v / scale).clamp(0.0, 1.0) * (h - 4.0));
             let mut line = Path::new();
             let mut area = Path::new();

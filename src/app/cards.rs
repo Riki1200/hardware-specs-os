@@ -50,7 +50,7 @@ impl Row {
     }
 }
 
-fn sentence_case(text: String) -> String {
+pub fn sentence_case(text: String) -> String {
     let mut chars = text.chars();
     match chars.next() {
         Some(first) if first.is_lowercase() => first.to_uppercase().chain(chars).collect(),

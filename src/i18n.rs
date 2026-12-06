@@ -82,6 +82,18 @@ pub fn value(text: &str) -> String {
     translated("v", text)
 }
 
+pub fn sensor_label(label: &str) -> String {
+    let lower = label.trim().to_ascii_lowercase();
+    let numbered = |prefix: &str| lower.strip_prefix(prefix).filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    if let Some(n) = numbered("tccd") {
+        return t!("sensor-ccd", n = n).to_string();
+    }
+    if let Some(n) = numbered("fan") {
+        return t!("sensor-fan", n = n).to_string();
+    }
+    lookup(&format!("sensor-{}", slug(label))).unwrap_or_else(|| label.to_string())
+}
+
 pub fn known_value(text: &str) -> Option<String> {
     lookup(&format!("v-{}", slug(text)))
 }
@@ -97,6 +109,19 @@ mod tests {
     #[test]
     fn translations_are_complete_and_valid() {
         assert_eq!(translations().check(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn names_common_sensors() {
+        let _guard = crate::testing::language_lock();
+        install(DEFAULT_LANGUAGE);
+        assert_eq!(sensor_label("Tctl"), "Processor");
+        assert_eq!(sensor_label("Tccd1"), "Core chiplet 1");
+        assert_eq!(sensor_label("fan2"), "Fan 2");
+        assert_eq!(sensor_label("junction"), "Hotspot");
+        assert_eq!(sensor_label("Package id 0"), "Processor package");
+        assert_eq!(sensor_label("Core 3"), "Core 3");
+        assert_eq!(sensor_label("fanX"), "fanX");
     }
 
     #[test]

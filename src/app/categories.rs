@@ -470,7 +470,7 @@ impl Peripheral {
             Peripheral::Keyboards => theme::CPU,
             Peripheral::Pointing => theme::PERIPHERAL,
             Peripheral::GameControllers => theme::GRAPHICS,
-            Peripheral::Wireless => theme::CONNECTIVITY,
+            Peripheral::Wireless => theme::STORAGE,
             Peripheral::Power => theme::POWER,
             Peripheral::Hubs => theme::INTERCONNECT,
             Peripheral::Controls => theme::AUDIO,

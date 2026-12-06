@@ -13,7 +13,7 @@ mod util;
 use std::fmt;
 use std::fs;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Output};
 use std::time::Instant;
 
 use crate::format;
@@ -41,6 +41,7 @@ pub struct Scan {
 pub enum SmbiosError {
     Launch(std::io::Error),
     Cancelled,
+    Sandboxed,
     Failed(String),
 }
 
@@ -49,6 +50,7 @@ impl fmt::Display for SmbiosError {
         match self {
             SmbiosError::Launch(e) => write!(f, "could not run pkexec: {e}"),
             SmbiosError::Cancelled => f.write_str("authentication was cancelled or denied"),
+            SmbiosError::Sandboxed => f.write_str("running inside a sandbox that cannot ask for administrator rights"),
             SmbiosError::Failed(reason) => write!(f, "the privileged reader failed: {reason}"),
         }
     }
@@ -60,14 +62,56 @@ pub fn read_smbios() -> Option<Vec<u8>> {
     fs::read(SMBIOS_TABLE).ok().filter(|t| !t.is_empty()).or_else(platform::smbios_table)
 }
 
-pub fn read_smbios_elevated() -> Result<Vec<u8>, SmbiosError> {
-    let exe = std::env::current_exe().map_err(SmbiosError::Launch)?;
-    let output = Command::new("pkexec").arg(exe).arg("--dump-smbios").output().map_err(SmbiosError::Launch)?;
-    match output.status.code() {
-        Some(0) if !output.stdout.is_empty() => Ok(output.stdout),
-        Some(PKEXEC_DISMISSED | PKEXEC_NOT_AUTHORIZED) => Err(SmbiosError::Cancelled),
-        _ => Err(SmbiosError::Failed(String::from_utf8_lossy(&output.stderr).trim().to_string())),
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Sandbox {
+    None,
+    Flatpak,
+    Locked,
+}
+
+fn sandbox(flatpak_info: bool, status: &str) -> Sandbox {
+    let locked = status.lines().any(|l| l.strip_prefix("NoNewPrivs:").is_some_and(|v| v.trim() == "1"));
+    match (flatpak_info, locked) {
+        (true, _) => Sandbox::Flatpak,
+        (false, true) => Sandbox::Locked,
+        (false, false) => Sandbox::None,
     }
+}
+
+fn elevated(option: &str) -> Result<Output, SmbiosError> {
+    let exe = std::env::current_exe().map_err(SmbiosError::Launch)?;
+    let status = fs::read_to_string("/proc/self/status").unwrap_or_default();
+    let mode = sandbox(Path::new("/.flatpak-info").exists(), &status);
+    let mut command = match mode {
+        Sandbox::None => Command::new("pkexec"),
+        Sandbox::Flatpak if !exe.starts_with("/app") => {
+            let mut command = Command::new("flatpak-spawn");
+            command.args(["--host", "pkexec"]);
+            command
+        }
+        Sandbox::Flatpak | Sandbox::Locked => return Err(SmbiosError::Sandboxed),
+    };
+    let output = command.arg(exe).arg(option).output().map_err(|e| match mode {
+        Sandbox::None => SmbiosError::Launch(e),
+        _ => SmbiosError::Sandboxed,
+    })?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    match output.status.code() {
+        Some(0) => Ok(output),
+        Some(PKEXEC_DISMISSED | PKEXEC_NOT_AUTHORIZED) => Err(SmbiosError::Cancelled),
+        _ if mode == Sandbox::Flatpak && (stderr.contains("org.freedesktop.Flatpak") || stderr.contains("setuid")) => {
+            Err(SmbiosError::Sandboxed)
+        }
+        _ => Err(SmbiosError::Failed(stderr.trim().to_string())),
+    }
+}
+
+pub fn read_smbios_elevated() -> Result<Vec<u8>, SmbiosError> {
+    let output = elevated("--dump-smbios")?;
+    if output.stdout.is_empty() {
+        return Err(SmbiosError::Failed(String::from_utf8_lossy(&output.stderr).trim().to_string()));
+    }
+    Ok(output.stdout)
 }
 
 pub fn drive_logs() -> Vec<(String, Vec<u8>)> {
@@ -81,13 +125,8 @@ pub fn read_health() -> Vec<(String, nvme::Health)> {
 }
 
 pub fn read_health_elevated() -> Result<Vec<(String, nvme::Health)>, SmbiosError> {
-    let exe = std::env::current_exe().map_err(SmbiosError::Launch)?;
-    let output = Command::new("pkexec").arg(exe).arg("--dump-drive-health").output().map_err(SmbiosError::Launch)?;
-    match output.status.code() {
-        Some(0) => Ok(nvme::decode(&String::from_utf8_lossy(&output.stdout))),
-        Some(PKEXEC_DISMISSED | PKEXEC_NOT_AUTHORIZED) => Err(SmbiosError::Cancelled),
-        _ => Err(SmbiosError::Failed(String::from_utf8_lossy(&output.stderr).trim().to_string())),
-    }
+    let output = elevated("--dump-drive-health")?;
+    Ok(nvme::decode(&String::from_utf8_lossy(&output.stdout)))
 }
 
 pub fn has_smart_drives() -> bool {
@@ -415,6 +454,16 @@ fn jedec_vendor(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn detects_sandboxes_that_block_pkexec() {
+        let free = "Name:\tapp\nNoNewPrivs:\t0\nSeccomp:\t0\n";
+        let locked = "Name:\tapp\nNoNewPrivs:\t1\nSeccomp:\t2\n";
+        assert_eq!(sandbox(false, free), Sandbox::None);
+        assert_eq!(sandbox(false, ""), Sandbox::None);
+        assert_eq!(sandbox(false, locked), Sandbox::Locked);
+        assert_eq!(sandbox(true, locked), Sandbox::Flatpak);
+    }
 
     #[test]
     fn translates_jedec_codes() {

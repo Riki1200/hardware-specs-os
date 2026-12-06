@@ -75,7 +75,7 @@ pub fn collect(inputs: &Inputs<'_>) -> Vec<Alert> {
             } else {
                 continue;
             };
-            let sensor = format!("{} · {}", chip.name, reading.label);
+            let sensor = format!("{} · {}", chip.name, crate::i18n::sensor_label(&reading.label));
             alerts.push(Alert {
                 key: format!("hot:{}:{}", chip.name, reading.label),
                 level,

@@ -40,7 +40,7 @@ impl HwApp {
                 self.open_alert(index, Some(scan));
             }
         }
-        self.pinned(ui);
+        self.pinned(ui, &scan.root);
         let name = |class: Class| nodes.iter().find(|n| n.class == class).map(|n| n.display_name());
         self.gauges(ui, name(Class::Processor), name(Class::Display));
         self.history(ui);

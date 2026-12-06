@@ -17,7 +17,7 @@ const BADGE_HEIGHT: f32 = 20.0;
 const BADGE_GAP: f32 = 8.0;
 const DEFAULT_DEPTH: usize = 2;
 const MIN_ZOOM: f32 = 0.25;
-const FIT_MIN_ZOOM: f32 = 0.85;
+const FIT_MIN_ZOOM: f32 = 0.75;
 const TEXT_MIN_ZOOM: f32 = 0.3;
 const MAX_ZOOM: f32 = 2.5;
 pub const ZOOM_STEP: f32 = 1.25;
@@ -71,6 +71,11 @@ impl Layout {
         }
         path
     }
+}
+
+pub fn fitted_height(root: &Node, state: &GraphState, show_bridges: bool) -> f32 {
+    let graph = layout(root, show_bridges, &|node, depth| state.is_open(node, depth, &HashSet::new()));
+    graph.height * FIT_MIN_ZOOM + 2.0 * MARGIN
 }
 
 pub fn layout(root: &Node, show_bridges: bool, open: &dyn Fn(&Node, usize) -> bool) -> Layout {

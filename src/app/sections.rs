@@ -1,13 +1,13 @@
 use std::collections::{BTreeMap, HashMap};
 
-use cpui::{CursorIcon, FileDialog, IconName, Sizing, Style, Ui, t};
+use cpui::{CursorIcon, FileDialog, IconName, Ui, t};
 
 use super::HwApp;
 use super::baseline::{compare, fingerprint};
 use super::cards::{device_card, device_grid, empty_state, stat_tile};
 use super::categories::{AudioKind, Bus, Category, Peripheral, buses, group_by};
 use super::charts::{Breakdown, Slice, breakdown, count, group_header};
-use super::graph::graph_view;
+use super::graph::{fitted_height, graph_view};
 use super::insights;
 use super::layout::Responsive;
 use super::page::Page;
@@ -20,8 +20,8 @@ use crate::scan::Scan;
 pub const COMPARE_DIALOG: &str = "compare";
 const GROUP_MIN_WIDTH: f32 = 420.0;
 const CHART_MIN_WIDTH: f32 = 440.0;
-const USB_MAP_HEIGHT: f32 = 560.0;
-const DETAIL_WIDTH: f32 = 400.0;
+const USB_MAP_MIN_HEIGHT: f32 = 280.0;
+const USB_MAP_MAX_HEIGHT: f32 = 900.0;
 const CHANGES_SHOWN: usize = 12;
 
 pub fn category_slices(groups: &[(Category, Vec<&Node>)]) -> Vec<Slice> {
@@ -47,7 +47,9 @@ pub fn usb_tree(root: &Node) -> Node {
     let mut tree = Node::new(Class::Bus, "usb");
     tree.idx = usize::MAX;
     tree.product = Some("USB".into());
-    tree.children = root.flatten().into_iter().filter(|n| n.id == "usbhost").map(prune).collect();
+    let hosts: Vec<Node> = root.flatten().into_iter().filter(|n| n.id == "usbhost").map(prune).collect();
+    let used = hosts.iter().any(|h| !h.children.is_empty());
+    tree.children = hosts.into_iter().filter(|h| !used || !h.children.is_empty()).collect();
     tree
 }
 
@@ -137,20 +139,20 @@ impl HwApp {
         }
         group_header(ui, IconName::Usb, theme::PERIPHERAL, t!("usb-map"), usb_devices(&tree));
         ui.text(t!("usb-map.description")).text_sm().muted();
-        let wide = ui.side_by_side();
-        let style = if wide { Style::row().items_start() } else { Style::column() };
-        let detail = if wide { Sizing::from(DETAIL_WIDTH) } else { Sizing::FILL };
-        ui.container(style.w_fill().gap(20)).children(|ui| {
-            ui.column().w_fill().children(|ui| {
-                graph_view(ui, &tree, &mut self.usb_graph, &mut self.selected, "", true, USB_MAP_HEIGHT);
-            });
-            ui.column().w(detail).gap(16).children(|ui| match self.selected.and_then(|i| tree.find(i)).filter(|n| n.idx != tree.idx) {
-                Some(node) => device_card(ui, node, true, |_| {}),
-                None => {
-                    ui.empty(t!("usb-select")).icon(IconName::Usb).description(t!("usb-select.description"));
-                }
-            });
-        });
+        let height = fitted_height(&tree, &self.usb_graph, true).clamp(USB_MAP_MIN_HEIGHT, USB_MAP_MAX_HEIGHT);
+        graph_view(ui, &tree, &mut self.usb_graph, &mut self.selected, "", true, height);
+        match self.selected.and_then(|i| tree.find(i)).filter(|n| n.idx != tree.idx) {
+            Some(node) => {
+                ui.fit_grid(440.0).w_fill().gap(16).children(|ui| device_card(ui, node, true, |_| {}));
+            }
+            None => {
+                let muted = ui.theme().muted_foreground;
+                ui.row().gap(8).items_center().children(|ui| {
+                    ui.icon(IconName::Info).size(14).text_color(muted);
+                    ui.text(t!("usb-select.description")).text_sm().muted();
+                });
+            }
+        }
     }
 
     pub(super) fn system(&mut self, ui: &mut Ui<'_>, scan: &Scan) {
