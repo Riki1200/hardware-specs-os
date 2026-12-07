@@ -2,6 +2,7 @@ use std::cell::Cell;
 
 use cpui::{Color, Element, IconName, Sizing, Style, Ui, t};
 
+use super::categories::Peripheral;
 use super::layout::Responsive;
 use super::security::{self, Status};
 use super::theme::{self, class_color, class_icon};
@@ -58,6 +59,16 @@ pub fn sentence_case(text: String) -> String {
     }
 }
 
+pub fn node_icon(node: &Node) -> IconName {
+    if matches!(node.class, Class::Input | Class::Generic) {
+        let kind = Peripheral::of(node);
+        if matches!(kind, Peripheral::Keyboards | Peripheral::Pointing | Peripheral::GameControllers) {
+            return kind.icon();
+        }
+    }
+    class_icon(node.class)
+}
+
 pub fn node_name(node: &Node) -> String {
     match node.product {
         Some(_) => node.display_name(),
@@ -111,7 +122,7 @@ pub fn device_card(ui: &mut Ui<'_>, node: &Node, detailed: bool, extra: impl FnO
 
 fn header(ui: &mut Ui<'_>, node: &Node, color: Color) {
     ui.row().w_fill().gap(14).items_center().children(|ui| {
-        icon_chip(ui, class_icon(node.class), color, 20.0);
+        icon_chip(ui, node_icon(node), color, 20.0);
         ui.column().w_fill().gap(2).children(|ui| {
             ui.text(node_name(node)).font_semibold().line_clamp(2).w_fill();
             if let Some(vendor) = &node.vendor {
@@ -238,6 +249,16 @@ fn properties(ui: &mut Ui<'_>, node: &Node, detailed: bool) {
     let has_vulnerabilities = node.config.iter().any(|(k, _)| k.starts_with(security::PREFIX));
     for (key, value) in &node.config {
         if key.starts_with(security::PREFIX) || (key == "bugs" && has_vulnerabilities) {
+            continue;
+        }
+        if key == "week" && node.config("year").is_some() {
+            continue;
+        }
+        if key == "year"
+            && let Some(week) = node.config("week")
+        {
+            let value = t!("manufactured-week", week = week, year = value.as_str()).to_string();
+            main.push(Row { label: i18n::text("field-manufactured"), value, help: None });
             continue;
         }
         if TAGGED.contains(&key.as_str()) {

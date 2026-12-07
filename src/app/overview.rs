@@ -232,7 +232,7 @@ impl HwApp {
                 gauge(
                     ui,
                     &|ui| ring(ui, "disk", used, format!("{:.0}%", used * 100.0), i18n::text("gauge-disk"), color),
-                    t!("disk-free", free = format::bytes(disk.size - disk.used), mount = disk.mount.as_str()).to_string(),
+                    t!("disk-free", free = format::bytes(disk.size - disk.used)).to_string(),
                 );
             }
         });

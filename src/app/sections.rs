@@ -11,7 +11,7 @@ use super::graph::{fitted_height, graph_view};
 use super::insights;
 use super::layout::Responsive;
 use super::page::Page;
-use super::theme::{self, class_icon};
+use super::theme;
 use super::widgets::icon_chip;
 use crate::i18n;
 use crate::model::{Class, Node};
@@ -368,7 +368,7 @@ fn device_row(ui: &mut Ui<'_>, node: &Node, category: Category, bus: Bus, select
         .border(1, border)
         .hover(|s| s.bg(color.alpha(0.08)))
         .children_with_response(|ui| {
-            icon_chip(ui, class_icon(node.class), color, 13.0);
+            icon_chip(ui, super::cards::node_icon(node), color, 13.0);
             ui.column().w_fill().gap(1).children(|ui| {
                 ui.text(title).font_medium().truncate().w_fill();
                 ui.text(detail.join(" · ")).text_sm().muted().truncate().w_fill();

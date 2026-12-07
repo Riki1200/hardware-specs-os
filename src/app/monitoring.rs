@@ -347,9 +347,16 @@ impl HwApp {
         let query = self.query.trim();
         let live = &self.live;
         if live.processes.is_empty() {
-            ui.row().gap(10).items_center().children(|ui| {
-                ui.spinner();
-                ui.text(t!("activity-collecting")).muted();
+            let radius = ui.theme().radius_lg;
+            ui.card().children(|ui| {
+                ui.row().gap(10).items_center().children(|ui| {
+                    ui.spinner();
+                    ui.text(t!("activity-collecting")).font_medium();
+                });
+                ui.text(t!("activity-collecting.description")).text_sm().muted();
+                for _ in 0..5 {
+                    ui.skeleton().w_fill().h(34).rounded(radius);
+                }
             });
             return;
         }

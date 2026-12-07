@@ -111,7 +111,7 @@ impl HwApp {
         let populated: Vec<&&&Node> = banks.iter().filter(|b| b.size.is_some()).collect();
         let live = &self.live;
 
-        ui.fit_grid(180.0).w_fill().gap(16).children(|ui| {
+        ui.fit_grid(145.0).w_fill().gap(16).children(|ui| {
             let installed = system.and_then(|m| m.size).unwrap_or(live.memory_total);
             stat_tile(ui, i18n::text("memory-installed"), format::bytes(installed), theme::MEMORY);
             stat_tile(ui, i18n::text("memory-usable"), format::bytes(live.memory_total), theme::MEMORY);
