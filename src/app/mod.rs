@@ -909,62 +909,45 @@ mod tests {
         assert_eq!(icon.size(), (256, 256));
     }
 
-    struct Opening {
-        app: HwApp,
-        dialog: Option<&'static str>,
-    }
-
-    impl App for Opening {
-        fn ui(&mut self, ui: &mut Ui<'_>) {
-            if let Some(dialog) = self.dialog.take() {
-                ui.open_dialog(dialog);
-            }
-            self.app.ui(ui);
-        }
-    }
-
     #[test]
     #[ignore]
     fn capture_screenshots() {
         use crate::settings::DeviceView;
         let _guard = language_lock();
+        i18n::install(i18n::DEFAULT_LANGUAGE);
         let dir = std::env::var("SCREENSHOT_DIR").expect("SCREENSHOT_DIR");
         let scan = scan::scan(None);
         let mut app = app("en-US", Some(&scan));
+        app.live.track_processes = true;
         for _ in 0..40 {
             app.live.sample();
             std::thread::sleep(Duration::from_millis(400));
         }
         let dark = cpui::Appearance::Dark;
         let shots = [
-            ("overview", "en-US", dark, Page::Overview, (1320.0, 880.0), None, DeviceView::Tree),
-            ("overview-es", "es-ES", dark, Page::Overview, (1320.0, 880.0), None, DeviceView::Tree),
-            ("overview-light", "en-US", cpui::Appearance::Light, Page::Overview, (1320.0, 880.0), None, DeviceView::Tree),
-            ("processor", "en-US", dark, Page::Processor, (1320.0, 880.0), None, DeviceView::Tree),
-            ("processor-full", "en-US", dark, Page::Processor, (1500.0, 4200.0), None, DeviceView::Tree),
-            ("storage", "en-US", dark, Page::Storage, (1320.0, 880.0), None, DeviceView::Tree),
-            ("graphics", "en-US", dark, Page::Graphics, (1320.0, 880.0), None, DeviceView::Tree),
-            ("devices", "en-US", dark, Page::Devices, (1320.0, 880.0), None, DeviceView::Tree),
-            ("devices-map", "en-US", dark, Page::Devices, (1320.0, 880.0), None, DeviceView::Map),
-            ("devices-categories", "en-US", dark, Page::Devices, (1320.0, 880.0), None, DeviceView::Categories),
-            ("settings", "en-US", dark, Page::Sensors, (1500.0, 900.0), Some(SETTINGS_DIALOG), DeviceView::Tree),
-            ("narrow", "en-US", dark, Page::Overview, (640.0, 1000.0), None, DeviceView::Tree),
-            ("narrow-processor", "en-US", dark, Page::Processor, (640.0, 1000.0), None, DeviceView::Tree),
+            ("overview", dark, Page::Overview, (1320.0, 880.0), DeviceView::Tree),
+            ("overview-light", cpui::Appearance::Light, Page::Overview, (1320.0, 880.0), DeviceView::Tree),
+            ("processor", dark, Page::Processor, (1320.0, 880.0), DeviceView::Tree),
+            ("memory", dark, Page::Memory, (1320.0, 880.0), DeviceView::Tree),
+            ("storage", dark, Page::Storage, (1320.0, 880.0), DeviceView::Tree),
+            ("graphics", dark, Page::Graphics, (1320.0, 880.0), DeviceView::Tree),
+            ("devices-map", dark, Page::Devices, (1320.0, 880.0), DeviceView::Map),
+            ("devices-categories", dark, Page::Devices, (1320.0, 880.0), DeviceView::Categories),
+            ("sensors", dark, Page::Sensors, (1320.0, 880.0), DeviceView::Tree),
+            ("activity", dark, Page::Activity, (1320.0, 880.0), DeviceView::Tree),
+            ("narrow", dark, Page::Overview, (640.0, 1000.0), DeviceView::Tree),
+            ("narrow-processor", dark, Page::Processor, (640.0, 1000.0), DeviceView::Tree),
         ];
-        for (name, language, appearance, page, (width, height), dialog, view) in shots {
-            i18n::install(language);
-            app.settings.language = language.into();
+        for (name, appearance, page, (width, height), view) in shots {
             app.settings.device_view = view;
             app.page = page;
             let (light, dark) = theme::themes();
             let theme = if appearance == cpui::Appearance::Light { light } else { dark };
             let mut target = cpui::Offscreen::new(width, height, 1.0).expect("offscreen");
             let mut ctx = cpui::Context::new(cpui::Theme { motion: 0.0, ..theme });
-            let mut opening = Opening { app, dialog };
             for _ in 0..4 {
-                ctx.frame(&mut target, &mut opening);
+                ctx.frame(&mut target, &mut app);
             }
-            app = opening.app;
             let snap = target.snapshot();
             let mut out = format!("P6\n{} {}\n255\n", snap.width, snap.height).into_bytes();
             for px in &snap.pixels {
@@ -972,6 +955,5 @@ mod tests {
             }
             std::fs::write(format!("{dir}/{name}.ppm"), out).expect("write");
         }
-        i18n::install(i18n::DEFAULT_LANGUAGE);
     }
 }
