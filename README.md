@@ -175,7 +175,7 @@ databases are embedded in it.
 release, refresh their versions and checksums with:
 
 ```sh
-packaging/update-manifests.sh 0.7.1
+packaging/update-manifests.sh 0.8.0
 ```
 
 Then submit the winget folder to [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) (for example
@@ -314,13 +314,13 @@ docs/screenshots/  images used in this README
 
 ## Releases
 
-Pushing a tag such as `v0.7.1` runs the release workflow. It builds Linux archives, `.deb` and `.rpm` packages
+Pushing a tag such as `v0.8.0` runs the release workflow. It builds Linux archives, `.deb` and `.rpm` packages
 for x86-64 and ARM, Windows installers and `.zip` files for x86-64 and ARM, and a universal macOS disk image, and publishes them with
 SHA-256 checksums as a GitHub release:
 
 ```sh
-git tag v0.7.1
-git push origin v0.7.1
+git tag v0.8.0
+git push origin v0.8.0
 ```
 
 ## Development
