@@ -13,7 +13,7 @@ const FILE_NAME: &str = "settings.conf";
 pub enum DeviceView {
     #[default]
     Tree,
-    Graph,
+    Map,
     Categories,
 }
 
@@ -21,13 +21,16 @@ impl DeviceView {
     const fn name(self) -> &'static str {
         match self {
             DeviceView::Tree => "tree",
-            DeviceView::Graph => "graph",
+            DeviceView::Map => "map",
             DeviceView::Categories => "categories",
         }
     }
 
     fn parse(value: &str) -> Option<DeviceView> {
-        [DeviceView::Tree, DeviceView::Graph, DeviceView::Categories].into_iter().find(|v| v.name() == value)
+        match value {
+            "graph" => Some(DeviceView::Map),
+            _ => [DeviceView::Tree, DeviceView::Map, DeviceView::Categories].into_iter().find(|v| v.name() == value),
+        }
     }
 }
 
@@ -176,7 +179,7 @@ mod tests {
 
     #[test]
     fn round_trips() {
-        for device_view in [DeviceView::Tree, DeviceView::Graph, DeviceView::Categories] {
+        for device_view in [DeviceView::Tree, DeviceView::Map, DeviceView::Categories] {
             for refresh in Refresh::ALL {
                 let settings = Settings {
                     language: "es-ES".into(),
@@ -196,8 +199,9 @@ mod tests {
 
     #[test]
     fn ignores_unknown_values() {
-        let settings = Settings::parse("language = xx-XX\nappearance = neon\ndevice_view = map\nrefresh = warp\nother = 1\n");
+        let settings = Settings::parse("language = xx-XX\nappearance = neon\ndevice_view = radar\nrefresh = warp\nother = 1\n");
         assert_eq!(settings, Settings::default());
+        assert_eq!(Settings::parse("device_view = graph\n").device_view, DeviceView::Map);
     }
 
     #[test]

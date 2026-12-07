@@ -6,9 +6,9 @@ mod categories;
 mod charts;
 mod export;
 mod flags;
-mod graph;
 mod insights;
 mod layout;
+mod map;
 mod monitoring;
 mod overview;
 mod page;
@@ -41,8 +41,9 @@ use palette::{Action, Target};
 use sidebar::SETTINGS_DIALOG;
 use widgets::icon_chip;
 
-const USB_DEPTH: usize = 8;
 const BACKGROUND_INTERVAL: Duration = Duration::from_secs(5);
+const PAGE_ENTRANCE: f32 = 0.32;
+const PAGE_SLIDE: f32 = 14.0;
 const ICON: &[u8] = include_bytes!("../../assets/icons/png/256.png");
 
 type ScanResult = Result<(Scan, Option<Vec<u8>>), SmbiosError>;
@@ -77,12 +78,14 @@ struct HwApp {
     sampling: bool,
     sidebar_peek: bool,
     shown_page: Option<Page>,
+    shown_view: Option<(Page, crate::settings::DeviceView)>,
+    generation: u64,
     selected: Option<usize>,
     query: String,
     show_bridges: bool,
-    graph: graph::GraphState,
+    map: map::MapState,
     category_filter: Option<categories::Category>,
-    usb_graph: graph::GraphState,
+    usb_map: map::MapState,
     health: HashMap<String, Health>,
     health_pending: Option<Receiver<HealthResult>>,
     health_checked: bool,
@@ -120,12 +123,14 @@ impl HwApp {
             sampling: true,
             sidebar_peek: false,
             shown_page: None,
+            shown_view: None,
+            generation: 0,
             selected: None,
             query: String::new(),
             show_bridges: false,
-            graph: graph::GraphState::default(),
+            map: map::MapState::default(),
             category_filter: None,
-            usb_graph: graph::GraphState::with_depth(USB_DEPTH),
+            usb_map: map::MapState::default(),
             health: scan::read_health().into_iter().collect(),
             health_pending: None,
             health_checked: false,
@@ -386,12 +391,12 @@ impl HwApp {
                 icon_chip(ui, page.icon(), page.color(), 24.0);
             }
             ui.column().w_fill().gap(2).children(|ui| {
-                ui.title(t!(page.id())).truncate().w_fill();
+                ui.title(t!(page.id())).truncate().w_fill().selectable();
                 let subtitle = match page {
                     Page::Overview => format!("{} · {}", self.live.os, self.live.kernel),
                     _ => i18n::text(&format!("{}.subtitle", page.id())),
                 };
-                ui.text(subtitle).muted().truncate().w_fill();
+                ui.text(subtitle).muted().truncate().w_fill().selectable();
             });
             if self.busy() {
                 ui.spinner();
@@ -432,7 +437,7 @@ impl HwApp {
         ui.popover(&trigger).children(|ui| {
             let width = (ui.window_size().0 - 48.0).clamp(240.0, 420.0);
             ui.column().w(width).gap(8).children(|ui| {
-                ui.text(t!("alerts-title")).font_semibold();
+                ui.text(t!("alerts-title")).font_semibold().selectable();
                 opened = self.alert_list(ui, 8);
             });
         });
@@ -445,7 +450,7 @@ impl HwApp {
         if self.alerts.is_empty() {
             ui.row().gap(8).items_center().children(|ui| {
                 ui.icon(IconName::ShieldCheck).size(16).text_color(theme::COOL);
-                ui.text(t!("alerts-none")).text_sm();
+                ui.text(t!("alerts-none")).text_sm().selectable();
             });
             return None;
         }
@@ -478,7 +483,7 @@ impl HwApp {
             }
         }
         if self.alerts.len() > limit {
-            ui.text(t!("changes-more", count = self.alerts.len() - limit)).text_sm().muted();
+            ui.text(t!("changes-more", count = self.alerts.len() - limit)).text_sm().muted().selectable();
         }
         clicked
     }
@@ -507,7 +512,7 @@ impl HwApp {
             ui.column().w_fill().gap(12).children(|ui| {
                 ui.row().gap(10).items_center().children(|ui| {
                     ui.spinner();
-                    ui.text(t!("scanning")).muted();
+                    ui.text(t!("scanning")).muted().selectable();
                 });
                 let radius = ui.theme().radius_lg;
                 for _ in 0..3 {
@@ -521,8 +526,8 @@ impl HwApp {
                 ui.row().w_fill().flex_wrap().items_center().gap(14).children(|ui| {
                     icon_chip(ui, IconName::Key, theme::MEMORY, 18.0);
                     ui.column().w_fill().min_w(220).gap(4).children(|ui| {
-                        ui.text(t!("alert-partial.title")).font_semibold();
-                        ui.text(t!("alert-partial")).text_sm().muted();
+                        ui.text(t!("alert-partial.title")).font_semibold().selectable();
+                        ui.text(t!("alert-partial")).text_sm().muted().selectable();
                     });
                     ui.button(t!("action-smbios")).icon(IconName::Key).primary().disabled(self.busy()).clicked()
                 })
@@ -552,6 +557,11 @@ impl HwApp {
 impl App for HwApp {
     fn ui(&mut self, ui: &mut Ui<'_>) {
         cards::set_expert(self.settings.expert);
+        let view = (self.page, self.settings.device_view);
+        if self.shown_view.replace(view) != Some(view) {
+            self.generation += 1;
+        }
+        widgets::set_generation(self.generation);
         if !self.started {
             self.started = true;
             self.start_scan(ui, false);
@@ -578,7 +588,10 @@ impl App for HwApp {
             let (_, content) = ui.scroll().fill().children_with_response(|ui| {
                 ui.column().w_fill().px(padding_x).py(padding_y).gap(gap).children(|ui| {
                     self.header(ui, scan.as_ref());
-                    self.body(ui, scan.as_ref());
+                    let shown = widgets::entrance(ui, "page", PAGE_ENTRANCE);
+                    ui.column().w_fill().gap(gap).opacity(shown).offset(0, (1.0 - shown) * PAGE_SLIDE).children(|ui| {
+                        self.body(ui, scan.as_ref());
+                    });
                 });
             });
             if self.shown_page.replace(self.page) != Some(self.page) {
@@ -654,14 +667,13 @@ mod tests {
                     assert!(labels.iter().any(|l| l == &subtitle), "{language}: subtitle missing on {page:?}");
                 }
             }
-            let mut graph = app(language, Some(&scan));
-            graph.page = Page::Devices;
-            graph.settings.device_view = crate::settings::DeviceView::Graph;
-            let labels = screen.render(&mut graph);
-            assert!(labels.iter().any(|l| l == &i18n::text("graph-hint")), "{language}: graph view missing");
-            graph.selected = scan.root.flatten().last().map(|n| n.idx);
-            graph.graph.locate();
-            assert!(!screen.render(&mut graph).iter().any(|l| l == &i18n::text("tree-select")), "{language}: graph detail missing");
+            let mut map = app(language, Some(&scan));
+            map.page = Page::Devices;
+            map.settings.device_view = crate::settings::DeviceView::Map;
+            let labels = screen.render(&mut map);
+            assert!(labels.iter().any(|l| l == &i18n::text("map-hint")), "{language}: map view missing");
+            map.selected = scan.root.flatten().last().map(|n| n.idx);
+            assert!(!screen.render(&mut map).iter().any(|l| l == &i18n::text("tree-select")), "{language}: map detail missing");
 
             let mut grouped = app(language, Some(&scan));
             grouped.page = Page::Devices;
@@ -914,6 +926,7 @@ mod tests {
     #[test]
     #[ignore]
     fn capture_screenshots() {
+        use crate::settings::DeviceView;
         let _guard = language_lock();
         let dir = std::env::var("SCREENSHOT_DIR").expect("SCREENSHOT_DIR");
         let scan = scan::scan(None);
@@ -924,21 +937,24 @@ mod tests {
         }
         let dark = cpui::Appearance::Dark;
         let shots = [
-            ("overview", "en-US", dark, Page::Overview, (1320.0, 880.0), None),
-            ("overview-es", "es-ES", dark, Page::Overview, (1320.0, 880.0), None),
-            ("overview-light", "en-US", cpui::Appearance::Light, Page::Overview, (1320.0, 880.0), None),
-            ("processor", "en-US", dark, Page::Processor, (1320.0, 880.0), None),
-            ("processor-full", "en-US", dark, Page::Processor, (1500.0, 4200.0), None),
-            ("storage", "en-US", dark, Page::Storage, (1320.0, 880.0), None),
-            ("graphics", "en-US", dark, Page::Graphics, (1320.0, 880.0), None),
-            ("devices", "en-US", dark, Page::Devices, (1320.0, 880.0), None),
-            ("settings", "en-US", dark, Page::Sensors, (1500.0, 900.0), Some(SETTINGS_DIALOG)),
-            ("narrow", "en-US", dark, Page::Overview, (640.0, 1000.0), None),
-            ("narrow-processor", "en-US", dark, Page::Processor, (640.0, 1000.0), None),
+            ("overview", "en-US", dark, Page::Overview, (1320.0, 880.0), None, DeviceView::Tree),
+            ("overview-es", "es-ES", dark, Page::Overview, (1320.0, 880.0), None, DeviceView::Tree),
+            ("overview-light", "en-US", cpui::Appearance::Light, Page::Overview, (1320.0, 880.0), None, DeviceView::Tree),
+            ("processor", "en-US", dark, Page::Processor, (1320.0, 880.0), None, DeviceView::Tree),
+            ("processor-full", "en-US", dark, Page::Processor, (1500.0, 4200.0), None, DeviceView::Tree),
+            ("storage", "en-US", dark, Page::Storage, (1320.0, 880.0), None, DeviceView::Tree),
+            ("graphics", "en-US", dark, Page::Graphics, (1320.0, 880.0), None, DeviceView::Tree),
+            ("devices", "en-US", dark, Page::Devices, (1320.0, 880.0), None, DeviceView::Tree),
+            ("devices-map", "en-US", dark, Page::Devices, (1320.0, 880.0), None, DeviceView::Map),
+            ("devices-categories", "en-US", dark, Page::Devices, (1320.0, 880.0), None, DeviceView::Categories),
+            ("settings", "en-US", dark, Page::Sensors, (1500.0, 900.0), Some(SETTINGS_DIALOG), DeviceView::Tree),
+            ("narrow", "en-US", dark, Page::Overview, (640.0, 1000.0), None, DeviceView::Tree),
+            ("narrow-processor", "en-US", dark, Page::Processor, (640.0, 1000.0), None, DeviceView::Tree),
         ];
-        for (name, language, appearance, page, (width, height), dialog) in shots {
+        for (name, language, appearance, page, (width, height), dialog, view) in shots {
             i18n::install(language);
             app.settings.language = language.into();
+            app.settings.device_view = view;
             app.page = page;
             let (light, dark) = theme::themes();
             let theme = if appearance == cpui::Appearance::Light { light } else { dark };

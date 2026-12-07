@@ -1,12 +1,43 @@
+use std::cell::Cell;
 use std::f32::consts::PI;
+use std::hash::Hash;
+use std::time::Duration;
 
-use cpui::{Color, FillRule, Font, IconName, LineCap, Path, Rect, Sizing, StrokeStyle, Ui};
+use cpui::{Color, FillRule, Font, IconName, LineCap, Motion, Path, Rect, Response, Sizing, StrokeStyle, Ui, t};
 
 use super::theme::{self, GOLD, load_color};
 use crate::monitor::CoreKind;
 
 const RING_SIZE: f32 = 150.0;
 const RING_STROKE: f32 = 11.0;
+
+thread_local! {
+    static GENERATION: Cell<u64> = const { Cell::new(0) };
+}
+
+pub fn set_generation(generation: u64) {
+    GENERATION.with(|g| g.set(generation));
+}
+
+pub fn entrance(ui: &mut Ui<'_>, key: impl Hash, seconds: f32) -> f32 {
+    let key = (key, GENERATION.with(Cell::get));
+    let motion = Motion::new(seconds).cubic_bezier(0.22, 1.0, 0.36, 1.0);
+    if !ui.local(("entrance-started", &key), || false) {
+        ui.local_mut(("entrance-started", &key), || false, |started| *started = true);
+        ui.request_repaint_after(Duration::ZERO);
+        return ui.animate_with(("entrance", &key), 0.0, motion);
+    }
+    ui.animate_with(("entrance", &key), 1.0, motion)
+}
+
+pub fn copy_on_right_click(ui: &mut Ui<'_>, target: &Response, text: &str) {
+    ui.context_menu(target).children(|ui| {
+        if ui.menu_item(t!("action-copy-text")).icon(IconName::Copy).clicked() {
+            ui.copy_text(text);
+            ui.toast(t!("toast-copied-text"));
+        }
+    });
+}
 
 pub fn icon_chip(ui: &mut Ui<'_>, icon: IconName, color: Color, size: f32) {
     ui.row().p(size * 0.5).rounded(size * 0.6).bg(color.alpha(0.15)).children(|ui| {
@@ -17,8 +48,9 @@ pub fn icon_chip(ui: &mut Ui<'_>, icon: IconName, color: Color, size: f32) {
 const RING_GLOW_FROM: f32 = 0.1;
 
 pub fn ring(ui: &mut Ui<'_>, key: &str, fraction: f32, value: String, label: String, color: Color) {
-    let shown = ui.animate(("ring", key), fraction.clamp(0.0, 1.0));
-    ui.canvas(RING_SIZE, RING_SIZE).paint(move |p| {
+    let shown = ui.animate(("ring", key), fraction.clamp(0.0, 1.0)) * entrance(ui, ("ring", key), 0.9);
+    let copy = format!("{label}: {value}");
+    let response = ui.canvas(RING_SIZE, RING_SIZE).paint(move |p| {
         let (w, h) = p.size();
         let center = (w / 2.0, h / 2.0);
         let radius = w.min(h) / 2.0 - 10.0;
@@ -43,6 +75,7 @@ pub fn ring(ui: &mut Ui<'_>, key: &str, fraction: f32, value: String, label: Str
         let label_width = p.measure(small, &label);
         p.text(small, (center.0 - label_width / 2.0, center.1 + 10.0), &label, muted_foreground);
     });
+    copy_on_right_click(ui, &response, &copy);
 }
 
 pub struct Series<'a> {
@@ -96,6 +129,7 @@ pub fn core_bars(ui: &mut Ui<'_>, usage: &[f32], frequencies_mhz: &[f32], kinds:
     let usage = usage.to_vec();
     let frequencies = frequencies_mhz.to_vec();
     let kinds = kinds.to_vec();
+    let reveal = entrance(ui, "cores", 0.8);
     ui.canvas(Sizing::FILL, 170).paint(move |p| {
         let (w, h) = p.size();
         let count = usage.len().max(1);
@@ -107,7 +141,7 @@ pub fn core_bars(ui: &mut Ui<'_>, usage: &[f32], frequencies_mhz: &[f32], kinds:
         for (i, &u) in usage.iter().enumerate() {
             let x = i as f32 * (bar_width + gap);
             p.rounded(Rect::new(x, 0.0, bar_width, bar_height), 5.0, track);
-            let filled = (u * bar_height).max(3.0);
+            let filled = (u * reveal * bar_height).max(3.0);
             p.rounded(Rect::new(x, bar_height - filled, bar_width, filled), 5.0, load_color(u));
             if let Some(kind) = kinds.get(i).copied().flatten() {
                 p.rounded(Rect::new(x + 2.0, 2.0, (bar_width - 4.0).max(2.0), 4.0), 2.0, core_color(kind));
@@ -132,7 +166,7 @@ pub const fn core_color(kind: CoreKind) -> Color {
 }
 
 pub fn bar(ui: &mut Ui<'_>, key: &str, fraction: f32, color: Color) {
-    let shown = ui.animate(("bar", key), fraction.clamp(0.0, 1.0));
+    let shown = ui.animate(("bar", key), fraction.clamp(0.0, 1.0)) * entrance(ui, ("bar", key), 0.7);
     ui.canvas(Sizing::FILL, 8).paint(move |p| {
         let (w, h) = p.size();
         let track = p.theme().muted;
@@ -150,7 +184,8 @@ pub struct Slot {
 }
 
 pub fn memory_slot(ui: &mut Ui<'_>, slot: Slot, color: Color, empty_label: String) {
-    ui.canvas(Sizing::FILL, 62).paint(move |p| {
+    let copy = format!("{}: {} · {}", slot.name, slot.size.as_deref().unwrap_or(&empty_label), slot.detail);
+    let response = ui.canvas(Sizing::FILL, 62).paint(move |p| {
         let (w, h) = p.size();
         let body = Rect::new(0.0, 0.0, w, h - 12.0);
         let occupied = slot.size.is_some();
@@ -176,6 +211,7 @@ pub fn memory_slot(ui: &mut Ui<'_>, slot: Slot, color: Color, empty_label: Strin
         p.text(title, (w - size_width - 16.0, 9.0), &size, if occupied { color } else { muted_foreground });
         p.text(small, (16.0, 28.0), &slot.detail, muted_foreground);
     });
+    copy_on_right_click(ui, &response, &copy);
 }
 
 pub struct Segment {
@@ -184,6 +220,7 @@ pub struct Segment {
 }
 
 pub fn segmented_bar(ui: &mut Ui<'_>, segments: Vec<Segment>) {
+    let reveal = entrance(ui, "segments", 0.8);
     ui.canvas(Sizing::FILL, 26).paint(move |p| {
         let (w, h) = p.size();
         let track = p.theme().muted;
@@ -191,7 +228,7 @@ pub fn segmented_bar(ui: &mut Ui<'_>, segments: Vec<Segment>) {
         let gap = 2.0;
         let mut x = 0.0;
         for segment in &segments {
-            let width = (segment.fraction * w - gap).max(3.0).min(w - x);
+            let width = (segment.fraction * reveal * w - gap).max(3.0).min(w - x);
             if width <= 0.0 {
                 break;
             }

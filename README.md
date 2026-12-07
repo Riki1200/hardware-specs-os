@@ -28,8 +28,8 @@ about 300 ms.
 | ![Storage](docs/screenshots/storage.png) | ![Graphics](docs/screenshots/graphics.png) |
 | **All devices** | **Light theme** |
 | ![All devices](docs/screenshots/devices.png) | ![Light theme](docs/screenshots/overview-light.png) |
-| **Device graph** | **Devices by category** |
-| ![Device graph](docs/screenshots/devices-graph.png) | ![Devices by category](docs/screenshots/devices-categories.png) |
+| **Device map** | **Devices by category** |
+| ![Device map](docs/screenshots/devices-map.png) | ![Devices by category](docs/screenshots/devices-categories.png) |
 | **Sensors** | **Activity** |
 | ![Sensors](docs/screenshots/sensors.png) | ![Activity](docs/screenshots/activity.png) |
 | **Instruction set extensions** | **Spanish interface** |
@@ -84,9 +84,11 @@ about 300 ms.
 - **Benchmark**: quick single-thread, multi-thread, memory bandwidth and disk read and write tests, with a
   history of your runs and the change from the previous one.
 - **All devices**: the complete hardware tree with search and an option to hide bridges and buses, shown
-  as a classic tree, an interactive graph, or grouped by category with charts and filters. In the graph you can drag to pan, use `Ctrl` + scroll
-  to zoom, click a device to see its details, and expand or collapse branches with the `+N` badges or a
-  double-click.
+  as a classic tree, a map, or grouped by category with charts and filters. The map nests every device inside
+  the bus or controller it hangs from, as blocks you can click for details and collapse or expand one by one
+  or all at once. The USB map on the Peripherals page uses the same blocks.
+- Everything can be copied: select any text with the mouse, copy a whole device with the button on its card,
+  or right-click a device, a gauge, a memory slot or a chart row to copy it.
 - Simple and expert detail levels. Simple, the default, shows short product names and plain-language values
   such as "PCIe 4.0 ×16 · 31.5 GB/s", and every technical field has an ⓘ explaining it. Expert adds bus
   addresses, IDs, IRQs, raw flag lists and every other field.
@@ -97,7 +99,7 @@ about 300 ms.
   alerts and a compact sidebar. Sampling slows down while the window is in the background.
 - A layout that adapts to the window, down to 640 × 480: the sidebar turns into icons below 1100 pixels
   (the toggle still opens it when you need the labels), header buttons collapse to icons, grids drop to
-  fewer columns, and the device tree, graph and USB map stack above their details instead of beside them.
+  fewer columns, and the device tree and map stack above their details instead of beside them.
 - Light, dark and system appearance, and six languages, all remembered between sessions.
 
 ## Windows and macOS
@@ -270,7 +272,7 @@ Device descriptions, property names and values come from the scanner in English 
 ## Settings
 
 Open the settings sheet with the gear button at the bottom of the sidebar. Language, appearance, detail level,
-refresh rate, alerts, the compact sidebar, pinned sensors and the device view (tree, graph or categories) are saved to
+refresh rate, alerts, the compact sidebar, pinned sensors and the device view (tree, map or categories) are saved to
 `$XDG_CONFIG_HOME/hardware-specs-os/settings.conf` (`~/.config/hardware-specs-os/settings.conf` by default,
 `%APPDATA%\hardware-specs-os` on Windows and `~/Library/Application Support/hardware-specs-os` on macOS). The
 hardware reference used to detect changes is saved next to it as `baseline.txt`, and benchmark results as

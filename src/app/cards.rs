@@ -60,6 +60,9 @@ pub fn sentence_case(text: String) -> String {
 }
 
 pub fn node_icon(node: &Node) -> IconName {
+    if node.class == Class::Power && node.product.as_deref().is_some_and(|p| p.to_lowercase().contains("mouse")) {
+        return Peripheral::Pointing.icon();
+    }
     if matches!(node.class, Class::Input | Class::Generic) {
         let kind = Peripheral::of(node);
         if matches!(kind, Peripheral::Keyboards | Peripheral::Pointing | Peripheral::GameControllers) {
@@ -74,6 +77,39 @@ pub fn node_name(node: &Node) -> String {
         Some(_) => node.display_name(),
         None => node.description.as_deref().map(i18n::description).unwrap_or_else(|| node.id.clone()),
     }
+}
+
+pub fn node_text(node: &Node) -> String {
+    let mut lines = vec![node_name(node)];
+    let mut kind = vec![i18n::class_name(node.class)];
+    kind.extend(node.vendor.clone());
+    lines.push(kind.join(" · "));
+    let Rows { main, technical, tagged } = rows(node, true);
+    let pairs = highlight_items(node).into_iter().chain(main.into_iter().chain(technical).map(|r| (r.label, r.value)));
+    lines.extend(pairs.map(|(label, value)| format!("{label}: {value}")));
+    lines.extend(tagged.into_iter().map(|(label, tags)| format!("{label}: {}", tags.join(" "))));
+    if !node.caps.is_empty() {
+        let caps: Vec<&str> = node.caps.iter().map(|(key, _)| key.as_str()).collect();
+        lines.push(format!("{}: {}", t!("card-capabilities", count = caps.len()), caps.join(" ")));
+    }
+    lines.join("\n")
+}
+
+pub fn copy_device(ui: &mut Ui<'_>, node: &Node) {
+    ui.copy_text(node_text(node));
+    ui.toast(t!("toast-copied-device", name = node_name(node)));
+}
+
+pub fn copy_menu(ui: &mut Ui<'_>, target: &cpui::Response, node: &Node) {
+    ui.context_menu(target).children(|ui| {
+        if ui.menu_item(t!("action-copy-name")).icon(IconName::Copy).clicked() {
+            ui.copy_text(node_name(node));
+            ui.toast(t!("toast-copied-device", name = node_name(node)));
+        }
+        if ui.menu_item(t!("action-copy-device")).icon(IconName::Clipboard).clicked() {
+            copy_device(ui, node);
+        }
+    });
 }
 
 pub fn jack_label(name: &str) -> String {
@@ -109,7 +145,7 @@ pub fn device_grid(ui: &mut Ui<'_>, nodes: &[&Node], icon: IconName) {
 
 pub fn device_card(ui: &mut Ui<'_>, node: &Node, detailed: bool, extra: impl FnOnce(&mut Ui<'_>)) {
     let color = class_color(node.class);
-    ui.card().children(|ui| {
+    ui.card().hover(|s| s.border(1, color.alpha(0.45))).children(|ui| {
         header(ui, node, color);
         highlights(ui, node, color);
         extra(ui);
@@ -124,13 +160,17 @@ fn header(ui: &mut Ui<'_>, node: &Node, color: Color) {
     ui.row().w_fill().gap(14).items_center().children(|ui| {
         icon_chip(ui, node_icon(node), color, 20.0);
         ui.column().w_fill().gap(2).children(|ui| {
-            ui.text(node_name(node)).font_semibold().line_clamp(2).w_fill();
+            ui.text(node_name(node)).font_semibold().line_clamp(2).selectable().w_fill();
             if let Some(vendor) = &node.vendor {
-                ui.text(vendor).text_sm().muted().truncate().w_fill();
+                ui.text(vendor).text_sm().muted().truncate().selectable().w_fill();
             }
         });
         let badge = if node.is_firmware() { i18n::config_label("firmware") } else { i18n::class_name(node.class) };
         tone(ui.badge(badge), node.class);
+        let label = i18n::text("action-copy-device");
+        if ui.button(&label).icon(IconName::Copy).ghost().small().icon_only().tooltip(&label).clicked() {
+            copy_device(ui, node);
+        }
     });
 }
 
@@ -143,12 +183,12 @@ fn tone(badge: Element<'_, '_, cpui::Badge>, class: Class) {
     }
 }
 
-fn highlights(ui: &mut Ui<'_>, node: &Node, color: Color) {
+fn highlight_items(node: &Node) -> Vec<(String, String)> {
+    let mut items: Vec<(String, String)> = Vec::new();
     if node.class == Class::System {
-        return;
+        return items;
     }
     let frequency = node.units == Units::Hertz;
-    let mut items: Vec<(String, String)> = Vec::new();
     if let Some(size) = node.size {
         let label = match (node.units, node.class) {
             (Units::Hertz, _) => "stat-frequency",
@@ -168,14 +208,19 @@ fn highlights(ui: &mut Ui<'_>, node: &Node, color: Color) {
     if let Some(width) = node.width {
         items.push((i18n::text("stat-width"), t!("bits", count = width).to_string()));
     }
+    items
+}
+
+fn highlights(ui: &mut Ui<'_>, node: &Node, color: Color) {
+    let items = highlight_items(node);
     if items.is_empty() {
         return;
     }
     ui.fit_grid(110.0).w_fill().gap(10).children(|ui| {
         for (label, value) in items {
             ui.column().w_fill().p(10).gap(2).rounded(8).bg(color.alpha(0.08)).children(|ui| {
-                ui.text(label).text_sm().muted();
-                ui.text(value).font_bold().text_color(color);
+                ui.text(label).text_sm().muted().selectable();
+                ui.text(value).font_bold().text_color(color).selectable();
             });
         }
     });
@@ -214,7 +259,13 @@ const TECHNICAL: &[&str] = &[
 ];
 const TAGGED: &[&str] = &["bugs"];
 
-fn properties(ui: &mut Ui<'_>, node: &Node, detailed: bool) {
+struct Rows {
+    main: Vec<Row>,
+    technical: Vec<Row>,
+    tagged: Vec<(String, Vec<String>)>,
+}
+
+fn rows(node: &Node, detailed: bool) -> Rows {
     let mut main: Vec<Row> = Vec::new();
     let mut technical: Vec<Row> = Vec::new();
     let mut tagged: Vec<(String, Vec<String>)> = Vec::new();
@@ -269,11 +320,16 @@ fn properties(ui: &mut Ui<'_>, node: &Node, detailed: bool) {
             main.push(Row::config(key, value));
         }
     }
+    Rows { main, technical, tagged }
+}
+
+fn properties(ui: &mut Ui<'_>, node: &Node, detailed: bool) {
+    let Rows { main, technical, tagged } = rows(node, detailed);
     property_rows(ui, &main);
     if expert() {
         for (label, tags) in tagged {
             ui.column().w_fill().gap(6).children(|ui| {
-                ui.text(label).text_sm().muted();
+                ui.text(label).text_sm().muted().selectable();
                 ui.flow().w_fill().gap(6).children(|ui| {
                     for tag in tags {
                         drop(ui.badge(tag).warning());
@@ -304,7 +360,7 @@ fn property_rows(ui: &mut Ui<'_>, rows: &[Row]) {
             }
             ui.container(style.w_fill().py(7)).children(|ui| {
                 ui.row().w(label_width).gap(5).items_center().children(|ui| {
-                    ui.text(&row.label).text_sm().muted();
+                    ui.text(&row.label).text_sm().muted().selectable();
                     if let Some(help) = &row.help {
                         ui.icon(IconName::Info).size(12).text_color(muted.alpha(0.7)).tooltip(help);
                     }
@@ -338,11 +394,11 @@ fn vulnerabilities(ui: &mut Ui<'_>, node: &Node) {
                 ui.badge(t!("vuln-count-safe", count = safe));
             }
         });
-        ui.text(t!("vuln-description")).text_sm().muted();
+        ui.text(t!("vuln-description")).text_sm().muted().selectable();
         ui.column().w_fill().gap(4).children(|ui| {
             for item in list.iter().filter(|v| show_all || v.status != Status::NotAffected) {
                 ui.row().w_fill().gap(8).items_center().children(|ui| {
-                    ui.text(&item.name).text_sm().w_fill().tooltip(&item.detail);
+                    ui.text(&item.name).text_sm().selectable().w_fill().tooltip(&item.detail);
                     let badge = ui.badge(i18n::text(item.status.id())).tooltip(&item.detail);
                     match item.status {
                         Status::Vulnerable => drop(badge.danger()),
@@ -356,7 +412,7 @@ fn vulnerabilities(ui: &mut Ui<'_>, node: &Node) {
         if list.iter().any(security::Vulnerability::needs_microcode) {
             ui.row().w_fill().gap(8).items_start().children(|ui| {
                 ui.icon(IconName::Lightbulb).size(14).text_color(theme::WARM);
-                ui.text(t!("vuln-microcode")).text_sm().w_fill();
+                ui.text(t!("vuln-microcode")).text_sm().selectable().w_fill();
             });
         }
     });
@@ -396,9 +452,10 @@ fn capabilities(ui: &mut Ui<'_>, node: &Node, detailed: bool) {
 
 pub fn stat_tile(ui: &mut Ui<'_>, label: String, value: String, color: Color) {
     let t = ui.theme();
-    ui.column().w_fill().p(16).gap(4).rounded(t.radius_lg).bg(t.surface).border(1, t.border).children(|ui| {
-        ui.text(label).text_sm().muted().truncate();
-        ui.text(value).font_bold().text_size(20).text_color(color).truncate();
+    let tile = ui.column().w_fill().p(16).gap(4).rounded(t.radius_lg).bg(t.surface).border(1, t.border);
+    tile.hover(|s| s.border(1, color.alpha(0.5)).bg(color.alpha(0.04))).children(|ui| {
+        ui.text(label).text_sm().muted().truncate().selectable();
+        ui.text(value).font_bold().text_size(20).text_color(color).truncate().selectable();
     });
 }
 
@@ -409,15 +466,15 @@ pub fn mini_stats(ui: &mut Ui<'_>, items: Vec<(String, String)>, color: Color) {
     ui.fit_grid(140.0).w_fill().gap(8).children(|ui| {
         for (label, value) in items {
             ui.column().w_fill().p(10).gap(2).rounded(8).bg(color.alpha(0.08)).children(|ui| {
-                ui.text(label).text_sm().muted().truncate();
-                ui.text(value).font_bold().text_color(color).truncate();
+                ui.text(label).text_sm().muted().truncate().selectable();
+                ui.text(value).font_bold().text_color(color).truncate().selectable();
             });
         }
     });
 }
 
 pub fn section_title(ui: &mut Ui<'_>, text: impl std::fmt::Display) {
-    ui.text(text).font_semibold().text_size(17);
+    ui.text(text).font_semibold().text_size(17).selectable();
 }
 
 pub fn temperature_color(celsius: f32, max: f32) -> Color {

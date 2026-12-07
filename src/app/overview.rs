@@ -31,7 +31,7 @@ impl HwApp {
             ui.card().children(|ui| {
                 ui.row().w_fill().gap(10).items_center().children(|ui| {
                     icon_chip(ui, IconName::Bell, theme::WARM, 14.0);
-                    ui.heading(t!("alerts-title"));
+                    ui.heading(t!("alerts-title")).selectable();
                     ui.badge(self.alerts.len().to_string());
                 });
                 opened = self.alert_list(ui, 4);
@@ -150,10 +150,10 @@ impl HwApp {
             ui.column().w_fill().gap(6).children(|ui| {
                 let model: Vec<&str> = [scan.root.vendor.as_deref(), scan.root.product.as_deref()].into_iter().flatten().collect();
                 let name = if model.is_empty() { live.hostname.clone() } else { model.join(" ") };
-                ui.text(name).font_bold().text_size(22);
+                ui.text(name).font_bold().text_size(22).selectable();
                 let seconds = live.uptime_seconds;
                 let uptime = t!("uptime", days = seconds / 86_400, hours = seconds / 3_600 % 24, minutes = seconds / 60 % 60);
-                ui.text(format!("{} · {}{} · {uptime}", live.os, crate::platform::KERNEL_PREFIX, live.kernel)).muted();
+                ui.text(format!("{} · {}{} · {uptime}", live.os, crate::platform::KERNEL_PREFIX, live.kernel)).muted().selectable();
                 ui.flow().gap(6).children(|ui| {
                     ui.badge(&live.arch).icon(IconName::Cpu);
                     if let Some(description) = &scan.root.description {
@@ -179,7 +179,7 @@ impl HwApp {
             let gauge = |ui: &mut Ui<'_>, draw: &dyn Fn(&mut Ui<'_>), caption: String| {
                 ui.card().items_center().children(|ui| {
                     draw(ui);
-                    ui.text(caption).text_sm().muted().truncate();
+                    ui.text(caption).text_sm().muted().truncate().selectable();
                 });
             };
             let cpu = live.cpu;
@@ -243,20 +243,20 @@ impl HwApp {
         ui.fit_grid(340.0).w_fill().gap(16).children(|ui| {
             ui.card().children(|ui| {
                 ui.row().w_fill().justify_between().children(|ui| {
-                    ui.heading(t!("chart-cpu"));
-                    ui.text(format!("{:.0}%", live.cpu * 100.0)).font_semibold().text_color(theme::CPU);
+                    ui.heading(t!("chart-cpu")).selectable();
+                    ui.text(format!("{:.0}%", live.cpu * 100.0)).font_semibold().text_color(theme::CPU).selectable();
                 });
                 sparkline(ui, &[Series { values: &live.cpu_history, color: theme::CPU }], HISTORY, Some(1.0), 110.0);
-                ui.text(t!("chart-window", seconds = HISTORY)).text_sm().muted();
+                ui.text(t!("chart-window", seconds = HISTORY)).text_sm().muted().selectable();
             });
             ui.card().children(|ui| {
                 ui.row().w_fill().justify_between().children(|ui| {
-                    ui.heading(t!("chart-memory"));
-                    ui.text(format::bytes(live.memory_used)).font_semibold().text_color(theme::MEMORY);
+                    ui.heading(t!("chart-memory")).selectable();
+                    ui.text(format::bytes(live.memory_used)).font_semibold().text_color(theme::MEMORY).selectable();
                 });
                 sparkline(ui, &[Series { values: &live.memory_history, color: theme::MEMORY }], HISTORY, Some(1.0), 110.0);
                 let swap = t!("swap", used = format::bytes(live.swap_used), total = format::bytes(live.swap_total));
-                ui.text(swap).text_sm().muted();
+                ui.text(swap).text_sm().muted().selectable();
             });
         });
     }

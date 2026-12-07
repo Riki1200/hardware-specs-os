@@ -99,8 +99,8 @@ impl HwApp {
             ui.row().w_fill().gap(14).items_center().children(|ui| {
                 icon_chip(ui, IconName::Rocket, theme::ACCENT, 20.0);
                 ui.column().w_fill().gap(2).children(|ui| {
-                    ui.text(t!("bench-title")).font_semibold();
-                    ui.text(t!("bench-intro")).text_sm().muted();
+                    ui.text(t!("bench-title")).font_semibold().selectable();
+                    ui.text(t!("bench-intro")).text_sm().muted().selectable();
                 });
                 let label = if self.bench.history.is_empty() { "bench-run" } else { "bench-again" };
                 start = ui.button(t!(label)).icon(IconName::Play).primary().loading(running).disabled(running).clicked();
@@ -131,12 +131,12 @@ impl HwApp {
             ui.card().children(|ui| {
                 for run in self.bench.history.iter().rev().take(8) {
                     ui.row().w_fill().gap(16).items_center().children(|ui| {
-                        ui.text(&run.date).text_sm().mono().w(150);
+                        ui.text(&run.date).text_sm().mono().w(150).selectable();
                         for test in Test::ALL {
                             let value = run.score(test).map_or_else(|| "—".to_string(), |s| score_text(test, s));
                             ui.row().gap(6).items_center().w_fill().children(|ui| {
                                 ui.icon(test_icon(test)).size(13).text_color(test_color(test));
-                                ui.text(value).text_sm().truncate();
+                                ui.text(value).text_sm().truncate().selectable();
                             });
                         }
                     });
@@ -152,8 +152,8 @@ fn test_card(ui: &mut Ui<'_>, test: Test, score: Option<f64>, best: Option<f64>,
         ui.row().w_fill().gap(12).items_center().children(|ui| {
             icon_chip(ui, test_icon(test), color, 16.0);
             ui.column().w_fill().gap(1).children(|ui| {
-                ui.text(i18n::text(&format!("bench-{}", test.id()))).font_semibold();
-                ui.text(i18n::text(&format!("bench-{}.description", test.id()))).text_sm().muted().line_clamp(2).w_fill();
+                ui.text(i18n::text(&format!("bench-{}", test.id()))).font_semibold().selectable();
+                ui.text(i18n::text(&format!("bench-{}.description", test.id()))).text_sm().muted().line_clamp(2).w_fill().selectable();
             });
             if active {
                 ui.spinner();
@@ -162,9 +162,9 @@ fn test_card(ui: &mut Ui<'_>, test: Test, score: Option<f64>, best: Option<f64>,
         match score {
             Some(score) => {
                 ui.row().w_fill().gap(10).items_center().children(|ui| {
-                    ui.text(score_text(test, score)).text_size(26).font_bold().text_color(color);
+                    ui.text(score_text(test, score)).text_size(26).font_bold().text_color(color).selectable();
                     if test.unit() == Unit::Points {
-                        ui.text(t!("bench-points")).text_sm().muted();
+                        ui.text(t!("bench-points")).text_sm().muted().selectable();
                     }
                     ui.spacer();
                     if let Some(before) = before {
@@ -181,12 +181,12 @@ fn test_card(ui: &mut Ui<'_>, test: Test, score: Option<f64>, best: Option<f64>,
                 let top = best.unwrap_or(score).max(score);
                 bar(ui, &format!("bench-{}", test.id()), (score / top) as f32, color);
                 if let Some(best) = best {
-                    ui.text(t!("bench-best", score = score_text(test, best))).text_sm().muted();
+                    ui.text(t!("bench-best", score = score_text(test, best))).text_sm().muted().selectable();
                 }
             }
             None => {
                 let message = if active { "bench-running" } else { "bench-not-run" };
-                ui.text(t!(message)).text_sm().muted();
+                ui.text(t!(message)).text_sm().muted().selectable();
             }
         }
     });

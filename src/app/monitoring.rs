@@ -200,12 +200,12 @@ impl HwApp {
 
         let spans = [(false, i18n::text("sensors-span-short")), (true, i18n::text("sensors-span-long"))];
         ui.row().w_fill().gap(12).items_center().children(|ui| {
-            ui.text(t!("sensors-span")).text_sm().muted();
+            ui.text(t!("sensors-span")).text_sm().muted().selectable();
             ui.tabs(&mut self.long_span, &spans);
             ui.spacer();
             let muted = ui.theme().muted_foreground;
             ui.icon(IconName::Pin).size(14).text_color(muted);
-            ui.text(t!("sensors-pin-hint")).text_sm().muted();
+            ui.text(t!("sensors-pin-hint")).text_sm().muted().selectable();
         });
 
         if !batteries.is_empty() {
@@ -247,14 +247,14 @@ impl HwApp {
             ui.row().w_fill().gap(12).items_center().children(|ui| {
                 icon_chip(ui, icon, color, 16.0);
                 ui.column().w_fill().gap(1).children(|ui| {
-                    ui.text(title).font_semibold().truncate().w_fill();
+                    ui.text(title).font_semibold().truncate().w_fill().selectable();
                     let parts = if expert {
                         vec![Some(chip.name.as_str()), Some(chip.id.as_str()), chip.device.as_deref()]
                     } else {
                         vec![Some(chip.name.as_str())]
                     };
                     let detail = parts.into_iter().flatten().filter(|p| *p != title).collect::<Vec<_>>().join(" · ");
-                    ui.text(detail).text_sm().muted().truncate().w_fill();
+                    ui.text(detail).text_sm().muted().truncate().w_fill().selectable();
                 });
                 ui.badge(readings.len().to_string());
             });
@@ -273,9 +273,20 @@ impl HwApp {
                     ui.column().w_fill().gap(5).children(|ui| {
                         ui.row().w_fill().gap(8).items_center().children(|ui| {
                             dot(ui, accent);
-                            ui.text(i18n::sensor_label(&reading.label)).text_sm().font_medium().truncate().w_fill().tooltip(&reading.label);
-                            ui.text(i18n::text(kind_key(reading.kind))).text_sm().muted();
-                            ui.text(reading_value(reading)).text_sm().mono().font_semibold().text_color(reading_color(reading, color));
+                            ui.text(i18n::sensor_label(&reading.label))
+                                .text_sm()
+                                .font_medium()
+                                .truncate()
+                                .w_fill()
+                                .tooltip(&reading.label)
+                                .selectable();
+                            ui.text(i18n::text(kind_key(reading.kind))).text_sm().muted().selectable();
+                            ui.text(reading_value(reading))
+                                .text_sm()
+                                .mono()
+                                .font_semibold()
+                                .text_color(reading_color(reading, color))
+                                .selectable();
                             let key = pin_key(chip, reading);
                             let pinned = self.settings.pinned.contains(&key);
                             let tip = if pinned { "sensors-unpin" } else { "sensors-pin" };
@@ -290,7 +301,7 @@ impl HwApp {
                         }
                         if let Some(limit) = reading.limit {
                             let shown = Reading { value: limit, ..(*reading).clone() };
-                            ui.text(t!("sensors-limit", value = reading_value(&shown))).text_sm().muted();
+                            ui.text(t!("sensors-limit", value = reading_value(&shown))).text_sm().muted().selectable();
                         }
                     });
                 }
@@ -317,15 +328,15 @@ impl HwApp {
                         ui.row().w_fill().gap(8).items_center().children(|ui| {
                             dot(ui, accent);
                             ui.column().w_fill().gap(0).children(|ui| {
-                                ui.text(i18n::sensor_label(&reading.label)).font_medium().truncate().w_fill();
-                                ui.text(chip_title(chip, root)).text_sm().muted().truncate().w_fill();
+                                ui.text(i18n::sensor_label(&reading.label)).font_medium().truncate().w_fill().selectable();
+                                ui.text(chip_title(chip, root)).text_sm().muted().truncate().w_fill().selectable();
                             });
                             let button = ui.button(t!("sensors-unpin")).icon(IconName::Close).icon_only().small().ghost();
                             if button.tooltip(t!("sensors-unpin")).clicked() {
                                 unpin = Some(key.clone());
                             }
                         });
-                        ui.text(reading_value(reading)).text_size(24).font_bold().text_color(accent);
+                        ui.text(reading_value(reading)).text_size(24).font_bold().text_color(accent).selectable();
                         let long = self.live.long_history.get(&reading.key).filter(|h| h.len() > 2);
                         let (values, span) = match long {
                             Some(values) => (values.clone(), LONG_HISTORY),
@@ -351,9 +362,9 @@ impl HwApp {
             ui.card().children(|ui| {
                 ui.row().gap(10).items_center().children(|ui| {
                     ui.spinner();
-                    ui.text(t!("activity-collecting")).font_medium();
+                    ui.text(t!("activity-collecting")).font_medium().selectable();
                 });
-                ui.text(t!("activity-collecting.description")).text_sm().muted();
+                ui.text(t!("activity-collecting.description")).text_sm().muted().selectable();
                 for _ in 0..5 {
                     ui.skeleton().w_fill().h(34).rounded(radius);
                 }
@@ -448,9 +459,9 @@ fn battery_card(ui: &mut Ui<'_>, battery: &Battery) {
             ring(ui, &format!("battery-{}", battery.name), (percent / 100.0) as f32, label, i18n::text("sensors-charge"), color);
             ui.column().w_fill().gap(4).children(|ui| {
                 let title = battery.model.clone().unwrap_or_else(|| battery.name.clone());
-                ui.text(title).font_semibold().line_clamp(2).w_fill();
+                ui.text(title).font_semibold().line_clamp(2).w_fill().selectable();
                 if let Some(vendor) = &battery.vendor {
-                    ui.text(vendor).text_sm().muted();
+                    ui.text(vendor).text_sm().muted().selectable();
                 }
                 ui.flow().gap(6).children(|ui| {
                     if let Some(status) = &battery.status {
@@ -468,8 +479,8 @@ fn battery_card(ui: &mut Ui<'_>, battery: &Battery) {
         if let Some(health) = battery.health() {
             ui.column().w_fill().gap(6).children(|ui| {
                 ui.row().w_fill().justify_between().children(|ui| {
-                    ui.text(t!("sensors-health")).text_sm().font_medium();
-                    ui.text(format!("{:.0}%", health * 100.0)).text_sm().font_semibold();
+                    ui.text(t!("sensors-health")).text_sm().font_medium().selectable();
+                    ui.text(format!("{:.0}%", health * 100.0)).text_sm().font_semibold().selectable();
                 });
                 let color = if health < 0.6 {
                     theme::HOT
@@ -496,8 +507,8 @@ fn battery_card(ui: &mut Ui<'_>, battery: &Battery) {
         }
         for (label, value) in rows {
             ui.row().w_fill().justify_between().children(|ui| {
-                ui.text(label).text_sm().muted();
-                ui.text(value).text_sm().mono();
+                ui.text(label).text_sm().muted().selectable();
+                ui.text(value).text_sm().mono().selectable();
             });
         }
     });
@@ -516,18 +527,18 @@ fn top_list(
     ui.card().children(|ui| {
         ui.row().w_fill().gap(10).items_center().children(|ui| {
             icon_chip(ui, icon, color, 14.0);
-            ui.heading(title.to_string());
+            ui.heading(title.to_string()).selectable();
         });
         ui.column().w_fill().gap(9).children(|ui| {
             for (rank, app) in apps.iter().take(TOP_PROCESSES).enumerate() {
                 ui.column().w_fill().gap(4).children(|ui| {
                     ui.row().w_fill().gap(8).items_center().children(|ui| {
-                        ui.text(format!("{}", rank + 1)).text_sm().muted().w(18);
-                        ui.text(&app.name).text_sm().font_medium().truncate().w_fill();
+                        ui.text(format!("{}", rank + 1)).text_sm().muted().w(18).selectable();
+                        ui.text(&app.name).text_sm().font_medium().truncate().w_fill().selectable();
                         if app.count > 1 {
                             ui.badge(format!("×{}", app.count));
                         }
-                        ui.text(format(value(app))).text_sm().mono().font_semibold();
+                        ui.text(format(value(app))).text_sm().mono().font_semibold().selectable();
                     });
                     bar(ui, &format!("{title}-{}", app.name), (value(app) / peak) as f32, color);
                 });
@@ -540,19 +551,19 @@ fn disk_io_card(ui: &mut Ui<'_>, io: &DiskIo) {
     ui.card().children(|ui| {
         ui.row().w_fill().gap(12).items_center().children(|ui| {
             icon_chip(ui, IconName::HardDrive, theme::STORAGE, 16.0);
-            ui.text(format!("/dev/{}", io.name)).font_semibold().mono().w_fill();
+            ui.text(format!("/dev/{}", io.name)).font_semibold().mono().w_fill().selectable();
         });
         ui.row().w_fill().gap(16).items_center().children(|ui| {
             dot(ui, theme::DOWNLOAD);
-            ui.text(t!("activity-read", rate = format::rate(io.read_rate))).text_sm().font_medium();
+            ui.text(t!("activity-read", rate = format::rate(io.read_rate))).text_sm().font_medium().selectable();
             dot(ui, theme::UPLOAD);
-            ui.text(t!("activity-write", rate = format::rate(io.write_rate))).text_sm().font_medium();
+            ui.text(t!("activity-write", rate = format::rate(io.write_rate))).text_sm().font_medium().selectable();
         });
         let series =
             [Series { values: &io.read_history, color: theme::DOWNLOAD }, Series { values: &io.write_history, color: theme::UPLOAD }];
         sparkline(ui, &series, HISTORY, None, 80.0);
         let totals = t!("activity-totals", read = format::bytes(io.read_total as f64), written = format::bytes(io.written_total as f64));
-        ui.text(totals).text_sm().muted();
+        ui.text(totals).text_sm().muted().selectable();
     });
 }
 

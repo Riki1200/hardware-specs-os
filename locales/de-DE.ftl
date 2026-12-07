@@ -137,16 +137,21 @@ tree-select = Gerät auswählen
 tree-show-bridges = Brücken und Busse anzeigen
 uptime = läuft seit { $days } T. { $hours } Std. { $minutes } Min.
 view-tree = Baum
-view-graph = Graph
-graph-hint = Ziehen zum Verschieben · Strg + Mausrad zum Zoomen · Doppelklick zum Aufklappen
-graph-zoom-in = Vergrößern
-graph-zoom-out = Verkleinern
-graph-fit = An Ansicht anpassen
-graph-locate = Auf ausgewähltes Gerät zentrieren
-graph-expand-all = Alle aufklappen
-graph-collapse-all = Alle zuklappen
-graph-expand-node = auf + klicken zum Aufklappen
-graph-collapse-node = auf − klicken zum Zuklappen
+view-map = Karte
+map-hint = Block anklicken für Details · Rechtsklick zum Kopieren
+map-expand-all = Alle ausklappen
+map-collapse-all = Alle einklappen
+map-expand = Ausklappen
+map-collapse = Einklappen
+map-devices = { $count ->
+        [one] { $count } Gerät
+       *[other] { $count } Geräte
+    }
+action-copy-device = Details kopieren
+action-copy-name = Namen kopieren
+action-copy-text = Kopieren
+toast-copied-text = In die Zwischenablage kopiert
+toast-copied-device = Kopiert: { $name }
 view-categories = Kategorien
 overview-composition = Hardware-Zusammensetzung
 chart-by-category = Geräte nach Kategorie

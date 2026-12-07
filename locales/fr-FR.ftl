@@ -137,16 +137,21 @@ tree-select = Sélectionnez un périphérique
 tree-show-bridges = Afficher les ponts et les bus
 uptime = allumé depuis { $days } j { $hours } h { $minutes } min
 view-tree = Arborescence
-view-graph = Graphe
-graph-hint = Glissez pour déplacer · Ctrl + molette pour zoomer · Double-clic pour développer
-graph-zoom-in = Zoom avant
-graph-zoom-out = Zoom arrière
-graph-fit = Ajuster à la vue
-graph-locate = Centrer sur le périphérique sélectionné
-graph-expand-all = Tout développer
-graph-collapse-all = Tout réduire
-graph-expand-node = cliquez sur + pour développer
-graph-collapse-node = cliquez sur − pour réduire
+view-map = Carte
+map-hint = Cliquez sur un bloc pour voir ses détails · clic droit pour copier
+map-expand-all = Tout déplier
+map-collapse-all = Tout replier
+map-expand = Déplier
+map-collapse = Replier
+map-devices = { $count ->
+        [one] { $count } périphérique
+       *[other] { $count } périphériques
+    }
+action-copy-device = Copier les détails
+action-copy-name = Copier le nom
+action-copy-text = Copier
+toast-copied-text = Copié dans le presse-papiers
+toast-copied-device = Copié : { $name }
 view-categories = Catégories
 overview-composition = Composition du matériel
 chart-by-category = Périphériques par catégorie

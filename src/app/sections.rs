@@ -7,9 +7,9 @@ use super::baseline::{compare, fingerprint};
 use super::cards::{device_card, device_grid, empty_state, stat_tile};
 use super::categories::{AudioKind, Bus, Category, Peripheral, buses, group_by};
 use super::charts::{Breakdown, Slice, breakdown, count, group_header};
-use super::graph::{fitted_height, graph_view};
 use super::insights;
 use super::layout::Responsive;
+use super::map::{MapView, device_map};
 use super::page::Page;
 use super::theme;
 use super::widgets::icon_chip;
@@ -20,8 +20,6 @@ use crate::scan::Scan;
 pub const COMPARE_DIALOG: &str = "compare";
 const GROUP_MIN_WIDTH: f32 = 420.0;
 const CHART_MIN_WIDTH: f32 = 440.0;
-const USB_MAP_MIN_HEIGHT: f32 = 280.0;
-const USB_MAP_MAX_HEIGHT: f32 = 900.0;
 const CHANGES_SHOWN: usize = 12;
 
 pub fn category_slices(groups: &[(Category, Vec<&Node>)]) -> Vec<Slice> {
@@ -138,9 +136,8 @@ impl HwApp {
             return;
         }
         group_header(ui, IconName::Usb, theme::PERIPHERAL, t!("usb-map"), usb_devices(&tree));
-        ui.text(t!("usb-map.description")).text_sm().muted();
-        let height = fitted_height(&tree, &self.usb_graph, true).clamp(USB_MAP_MIN_HEIGHT, USB_MAP_MAX_HEIGHT);
-        graph_view(ui, &tree, &mut self.usb_graph, &mut self.selected, "", true, height);
+        ui.text(t!("usb-map.description")).text_sm().muted().selectable();
+        device_map(ui, MapView { root: &tree, query: "", show_bridges: true, root_header: false }, &mut self.usb_map, &mut self.selected);
         match self.selected.and_then(|i| tree.find(i)).filter(|n| n.idx != tree.idx) {
             Some(node) => {
                 ui.fit_grid(440.0).w_fill().gap(16).children(|ui| device_card(ui, node, true, |_| {}));
@@ -149,7 +146,7 @@ impl HwApp {
                 let muted = ui.theme().muted_foreground;
                 ui.row().gap(8).items_center().children(|ui| {
                     ui.icon(IconName::Info).size(14).text_color(muted);
-                    ui.text(t!("usb-select.description")).text_sm().muted();
+                    ui.text(t!("usb-select.description")).text_sm().muted().selectable();
                 });
             }
         }
@@ -166,7 +163,7 @@ impl HwApp {
         ui.card().children(|ui| {
             ui.row().w_fill().gap(10).items_center().children(|ui| {
                 icon_chip(ui, IconName::History, theme::SYSTEM, 14.0);
-                ui.heading(t!("changes-title"));
+                ui.heading(t!("changes-title")).selectable();
                 ui.spacer();
                 let label = if self.baseline.is_some() { "changes-update" } else { "changes-save" };
                 let button = ui.button(t!(label)).icon(IconName::Save).small();
@@ -174,15 +171,15 @@ impl HwApp {
                 save = button.tooltip(t!("changes-save.tooltip")).clicked();
             });
             let Some(baseline) = &self.baseline else {
-                ui.text(t!("changes-empty")).text_sm().muted();
+                ui.text(t!("changes-empty")).text_sm().muted().selectable();
                 return;
             };
             let changes = compare(&baseline.devices, &fingerprint(&scan.root));
-            ui.text(t!("changes-since", date = baseline.saved.as_str(), count = baseline.devices.len())).text_sm().muted();
+            ui.text(t!("changes-since", date = baseline.saved.as_str(), count = baseline.devices.len())).text_sm().muted().selectable();
             if changes.is_empty() {
                 ui.row().gap(8).items_center().children(|ui| {
                     ui.icon(IconName::ShieldCheck).size(16).text_color(theme::COOL);
-                    ui.text(t!("changes-none")).text_sm().font_medium();
+                    ui.text(t!("changes-none")).text_sm().font_medium().selectable();
                 });
                 return;
             }
@@ -208,7 +205,7 @@ impl HwApp {
         ui.card().children(|ui| {
             ui.row().w_fill().gap(10).items_center().children(|ui| {
                 icon_chip(ui, IconName::Compare, theme::CONNECTIVITY, 14.0);
-                ui.heading(t!("compare-title"));
+                ui.heading(t!("compare-title")).selectable();
                 ui.spacer();
                 if self.comparison.is_some() && ui.button(t!("compare-close")).icon(IconName::Close).small().ghost().clicked() {
                     close = true;
@@ -219,15 +216,15 @@ impl HwApp {
                 }
             });
             let Some(comparison) = &self.comparison else {
-                ui.text(t!("compare-empty")).text_sm().muted();
+                ui.text(t!("compare-empty")).text_sm().muted().selectable();
                 return;
             };
             let t = ui.theme();
             ui.column().w_fill().gap(0).rounded(8).border(1, t.border).children(|ui| {
                 ui.row().w_fill().gap(12).px(12).py(8).bg(t.muted).children(|ui| {
                     ui.text("").w(140);
-                    ui.text(t!("compare-this", name = self.live.hostname.as_str())).text_sm().font_semibold().w_fill();
-                    ui.text(comparison.name.as_str()).text_sm().font_semibold().w_fill();
+                    ui.text(t!("compare-this", name = self.live.hostname.as_str())).text_sm().font_semibold().w_fill().selectable();
+                    ui.text(comparison.name.as_str()).text_sm().font_semibold().w_fill().selectable();
                 });
                 for fact in insights::Fact::ALL {
                     let here = insights::fact(&scan.root, fact);
@@ -237,17 +234,17 @@ impl HwApp {
                     }
                     let differs = here != there;
                     ui.row().w_fill().gap(12).px(12).py(8).items_start().children(|ui| {
-                        ui.text(i18n::text(fact.id())).text_sm().muted().w(140);
+                        ui.text(i18n::text(fact.id())).text_sm().muted().w(140).selectable();
                         for value in [here, there] {
                             let text = if value.is_empty() { "—".to_string() } else { value };
-                            ui.text(text).text_sm().when(differs, |s| s.font_semibold()).w_fill();
+                            ui.text(text).text_sm().when(differs, |s| s.font_semibold()).w_fill().selectable();
                         }
                     });
                 }
             });
             let changes = compare(&fingerprint(&comparison.root), &fingerprint(&scan.root));
             if changes.is_empty() {
-                ui.text(t!("compare-same")).text_sm().font_medium();
+                ui.text(t!("compare-same")).text_sm().font_medium().selectable();
             } else {
                 difference_lists(ui, [("compare-only-here", &changes.added), ("compare-only-there", &changes.removed)]);
             }
@@ -378,6 +375,7 @@ fn device_row(ui: &mut Ui<'_>, node: &Node, category: Category, bus: Bus, select
     if response.hovered() {
         ui.set_cursor(CursorIcon::Pointer);
     }
+    super::cards::copy_menu(ui, &response, node);
     response.clicked()
 }
 
@@ -400,13 +398,13 @@ fn difference_lists(ui: &mut Ui<'_>, lists: [(&str, &Vec<String>); 2]) {
             ui.column().w_fill().gap(6).p(12).rounded(8).bg(color.alpha(0.07)).children(|ui| {
                 ui.row().gap(8).items_center().children(|ui| {
                     ui.icon(icon).size(16).text_color(color);
-                    ui.text(t!(key, count = items.len())).font_semibold();
+                    ui.text(t!(key, count = items.len())).font_semibold().selectable();
                 });
                 for item in items.iter().take(CHANGES_SHOWN) {
-                    ui.text(item).text_sm().truncate().w_fill();
+                    ui.text(item).text_sm().truncate().w_fill().selectable();
                 }
                 if items.len() > CHANGES_SHOWN {
-                    ui.text(t!("changes-more", count = items.len() - CHANGES_SHOWN)).text_sm().muted();
+                    ui.text(t!("changes-more", count = items.len() - CHANGES_SHOWN)).text_sm().muted().selectable();
                 }
             });
         }

@@ -1,9 +1,8 @@
 use std::f32::consts::{PI, TAU};
 
-use cpui::{Color, CursorIcon, Font, IconName, LineCap, Path, StrokeStyle, Ui, t};
+use cpui::{Color, CursorIcon, Font, IconName, LineCap, Painter, Path, StrokeStyle, Ui, t};
 
-use super::graph::fit_text;
-use super::widgets::{dot, icon_chip};
+use super::widgets::{copy_on_right_click, dot, entrance, icon_chip};
 
 const DONUT_SIZE: f32 = 176.0;
 const SLICE_GAP: f32 = 0.035;
@@ -64,6 +63,7 @@ pub fn donut(ui: &mut Ui<'_>, slices: &[Slice], center: &str, caption: &str, for
     let visible = values.iter().filter(|v| **v > 0.0).count();
     let pointer = ui.pointer();
     let mut hovered = None;
+    let reveal = entrance(ui, "donut", 0.9);
     let response = ui.canvas(DONUT_SIZE, DONUT_SIZE).paint(|p| {
         let (w, h) = p.size();
         let middle = (w / 2.0, h / 2.0);
@@ -87,13 +87,17 @@ pub fn donut(ui: &mut Ui<'_>, slices: &[Slice], center: &str, caption: &str, for
         p.stroke_path(&track, StrokeStyle::new(thickness), theme.muted);
         let gap = if visible > 1 { SLICE_GAP } else { 0.0 };
         let mut start = -PI / 2.0;
+        let limit = start + reveal * TAU;
         for (i, slice) in slices.iter().enumerate() {
             let sweep = (values[i] / total.max(f64::MIN_POSITIVE)) as f32 * TAU;
             if sweep <= 0.0 {
                 continue;
             }
-            let (from, to) = (start + gap / 2.0, start + (sweep - gap / 2.0).max(gap / 2.0 + 0.004));
+            let (from, to) = (start + gap / 2.0, (start + (sweep - gap / 2.0).max(gap / 2.0 + 0.004)).min(limit));
             start += sweep;
+            if to <= from {
+                continue;
+            }
             let active = hovered == Some(i);
             let width = if active { thickness + HOVER_GROWTH } else { thickness };
             let color = if hovered.is_some() && !active { slice.color.alpha(slice.color.a * 0.4) } else { slice.color };
@@ -162,6 +166,7 @@ pub fn legend(
                         ui.text(percent(slice.value, total)).text_sm().muted();
                     });
                 });
+            copy_on_right_click(ui, &response, &format!("{}: {} ({})", slice.label, format(slice.value), percent(slice.value, total)));
             if interactive {
                 if response.hovered() {
                     ui.set_cursor(CursorIcon::Pointer);
@@ -207,10 +212,10 @@ pub fn breakdown(ui: &mut Ui<'_>, chart: Breakdown<'_>) -> Option<usize> {
     ui.card().children(|ui| {
         ui.row().w_fill().gap(10).items_center().children(|ui| {
             icon_chip(ui, chart.icon, chart.color, 14.0);
-            ui.heading(&chart.title);
+            ui.heading(&chart.title).selectable();
         });
         if chart.slices.iter().all(|s| s.value <= 0.0) {
-            ui.text(t!("chart-empty")).text_sm().muted();
+            ui.text(t!("chart-empty")).text_sm().muted().selectable();
             return;
         }
         let (slices, origin) = condense(chart.slices);
@@ -228,12 +233,27 @@ pub fn breakdown(ui: &mut Ui<'_>, chart: Breakdown<'_>) -> Option<usize> {
 pub fn group_header(ui: &mut Ui<'_>, icon: IconName, color: Color, title: impl std::fmt::Display, count: usize) {
     ui.row().w_fill().gap(10).items_center().pt(6).children(|ui| {
         icon_chip(ui, icon, color, 15.0);
-        ui.text(title).font_semibold().text_size(17);
+        ui.text(title).font_semibold().text_size(17).selectable();
         ui.badge(count.to_string());
         ui.column().w_fill().children(|ui| {
             ui.separator();
         });
     });
+}
+
+fn fit_text(p: &Painter<'_>, font: Font, text: &str, max: f32) -> String {
+    if p.measure(font, text) <= max {
+        return text.to_string();
+    }
+    let mut chars: Vec<char> = text.chars().collect();
+    while !chars.is_empty() {
+        chars.pop();
+        let candidate: String = chars.iter().collect::<String>().trim_end().to_string() + "…";
+        if p.measure(font, &candidate) <= max {
+            return candidate;
+        }
+    }
+    String::new()
 }
 
 #[cfg(test)]

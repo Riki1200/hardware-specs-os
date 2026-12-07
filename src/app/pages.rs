@@ -5,9 +5,9 @@ use super::cards::{device_card, device_grid, empty_state, mini_stats, section_ti
 use super::categories::{DiskKind, FlagGroup, NetworkKind, group_by};
 use super::charts::{Breakdown, Slice, breakdown, count, group_header};
 use super::flags::{self, Family};
-use super::graph::{ZOOM_STEP, graph_view};
 use super::insights;
 use super::layout::{self, Responsive};
+use super::map::{MapView, device_map};
 use super::page::Page;
 use super::theme::{self, class_icon, filesystem_color};
 use super::widgets::{Segment, Series, Slot, bar, core_bars, core_color, dot, icon_chip, memory_slot, ring, segmented_bar, sparkline};
@@ -41,7 +41,7 @@ impl HwApp {
         let live = &self.live;
         ui.card().children(|ui| {
             ui.row().w_fill().justify_between().items_center().children(|ui| {
-                ui.heading(t!("cpu-per-thread", count = live.cores.len()));
+                ui.heading(t!("cpu-per-thread", count = live.cores.len())).selectable();
                 ui.row().gap(12).items_center().children(|ui| {
                     if let Some((performance, efficiency)) = monitor::core_counts(&live.core_kinds) {
                         for (kind, count, key) in
@@ -49,11 +49,11 @@ impl HwApp {
                         {
                             ui.row().gap(6).items_center().children(|ui| {
                                 ui.container(Style::default().w(10).h(10).rounded(3).bg(core_color(kind)));
-                                ui.text(t!(key, count = count)).text_sm();
+                                ui.text(t!(key, count = count)).text_sm().selectable();
                             });
                         }
                     }
-                    ui.text(t!("cpu-per-thread.legend")).text_sm().muted();
+                    ui.text(t!("cpu-per-thread.legend")).text_sm().muted().selectable();
                 });
             });
             core_bars(ui, &live.cores, &live.frequencies_mhz, &live.core_kinds);
@@ -75,12 +75,12 @@ impl HwApp {
                 });
             });
             ui.card().children(|ui| {
-                ui.heading(t!("chart-history"));
+                ui.heading(t!("chart-history")).selectable();
                 sparkline(ui, &[Series { values: &live.cpu_history, color: theme::CPU }], HISTORY, Some(1.0), 120.0);
                 let max = live.frequencies_mhz.iter().copied().fold(0.0, f32::max);
                 let average = live.frequencies_mhz.iter().sum::<f32>() / live.frequencies_mhz.len().max(1) as f32;
                 let text = t!("cpu-frequency", average = format!("{:.2}", average / 1000.0), max = format!("{:.2}", max / 1000.0));
-                ui.text(text).text_sm().muted();
+                ui.text(text).text_sm().muted().selectable();
             });
         });
         let nodes = self.filtered(scan, Page::Processor);
@@ -145,7 +145,7 @@ impl HwApp {
 
         if !banks.is_empty() {
             ui.card().children(|ui| {
-                ui.heading(t!("memory-modules"));
+                ui.heading(t!("memory-modules")).selectable();
                 for bank in &banks {
                     let name = bank.config("slot").unwrap_or(&bank.id).to_string();
                     let detail =
@@ -180,7 +180,7 @@ impl HwApp {
                 },
             );
             ui.card().children(|ui| {
-                ui.heading(t!("chart-memory"));
+                ui.heading(t!("chart-memory")).selectable();
                 usage_row(ui, &i18n::text("gauge-ram"), live.memory_used, live.memory_total, theme::MEMORY);
                 usage_row(ui, &i18n::text("memory-swap"), live.swap_used, live.swap_total, theme::SYSTEM);
                 sparkline(ui, &[Series { values: &live.memory_history, color: theme::MEMORY }], HISTORY, Some(1.0), 90.0);
@@ -209,8 +209,8 @@ impl HwApp {
                         temperature_color(celsius, 100.0),
                     );
                     ui.column().w_fill().gap(4).children(|ui| {
-                        ui.heading(t!("gpu-temperature"));
-                        ui.text(t!("gpu-temperature.detail")).muted().text_sm();
+                        ui.heading(t!("gpu-temperature")).selectable();
+                        ui.text(t!("gpu-temperature.detail")).muted().text_sm().selectable();
                     });
                 });
             });
@@ -329,20 +329,20 @@ impl HwApp {
                 icon_chip(ui, class_icon(Class::Disk), theme::STORAGE, 20.0);
                 ui.column().w_fill().gap(2).children(|ui| {
                     let title = disk.product.as_deref().or(controller.and_then(|c| c.product.as_deref())).unwrap_or(disk.title());
-                    ui.text(title).font_semibold().truncate().w_fill();
+                    ui.text(title).font_semibold().truncate().w_fill().selectable();
                     let mut detail = vec![disk.logicalname.first().cloned().unwrap_or_default()];
                     detail.extend(disk.description.as_deref().map(i18n::description));
                     detail.extend(disk.config("media").map(i18n::value));
-                    ui.text(detail.join(" · ")).text_sm().muted().truncate().w_fill();
+                    ui.text(detail.join(" · ")).text_sm().muted().truncate().w_fill().selectable();
                 });
-                ui.text(format::bytes(size)).font_bold().text_color(theme::STORAGE);
+                ui.text(format::bytes(size)).font_bold().text_color(theme::STORAGE).selectable();
             });
             if let Some(io) = io {
                 ui.row().w_fill().gap(16).items_center().children(|ui| {
                     dot(ui, theme::DOWNLOAD);
-                    ui.text(t!("activity-read", rate = format::rate(io.read_rate))).text_sm().font_medium();
+                    ui.text(t!("activity-read", rate = format::rate(io.read_rate))).text_sm().font_medium().selectable();
                     dot(ui, theme::UPLOAD);
-                    ui.text(t!("activity-write", rate = format::rate(io.write_rate))).text_sm().font_medium();
+                    ui.text(t!("activity-write", rate = format::rate(io.write_rate))).text_sm().font_medium().selectable();
                 });
             }
             if let Some(name) = &drive {
@@ -376,7 +376,7 @@ impl HwApp {
         ui.row().w_fill().gap(10).items_center().p(10).rounded(8).bg(theme::STORAGE.alpha(0.06)).children(|ui| {
             ui.icon(IconName::Shield).size(16).text_color(theme::STORAGE);
             let message = if self.health_checked { "health-unavailable" } else { "health-prompt" };
-            ui.text(t!(message)).text_sm().muted().w_fill();
+            ui.text(t!(message)).text_sm().muted().w_fill().selectable();
             let pending = self.health_pending.is_some();
             let button = ui.button(t!("health-read")).icon(IconName::Key).small().outline().loading(pending).disabled(pending);
             clicked = button.tooltip(t!("health-read.tooltip")).clicked();
@@ -390,22 +390,27 @@ impl HwApp {
         ui.column().w_fill().gap(6).children(|ui| {
             ui.row().w_fill().gap(8).items_center().children(|ui| {
                 dot(ui, filesystem_color(filesystem));
-                ui.text(&device).font_medium().mono().text_sm();
-                ui.text(volume.description.as_deref().map(i18n::description).unwrap_or_default()).text_sm().muted().truncate().w_fill();
+                ui.text(&device).font_medium().mono().text_sm().selectable();
+                ui.text(volume.description.as_deref().map(i18n::description).unwrap_or_default())
+                    .text_sm()
+                    .muted()
+                    .truncate()
+                    .w_fill()
+                    .selectable();
                 if let Some(label) = volume.config("label") {
                     ui.badge(label);
                 }
-                ui.text(volume.size.map(format::bytes).unwrap_or_default()).text_sm().mono();
+                ui.text(volume.size.map(format::bytes).unwrap_or_default()).text_sm().mono().selectable();
             });
             if let Some(mount) = volume.config("mountpoint") {
                 let usage = self.live.disks.iter().find(|d| d.source == device);
                 let muted = ui.theme().muted_foreground;
                 ui.row().w_fill().gap(8).items_center().pl(18).children(|ui| {
                     ui.icon(IconName::FolderOpen).size(13).text_color(muted);
-                    ui.text(mount_summary(mount)).text_sm().muted().truncate().w_fill();
+                    ui.text(mount_summary(mount)).text_sm().muted().truncate().w_fill().selectable();
                     if let Some(usage) = usage {
                         let free = format::bytes(usage.size - usage.used);
-                        ui.text(t!("volume-free", free = free)).text_sm().muted();
+                        ui.text(t!("volume-free", free = free)).text_sm().muted().selectable();
                     }
                 });
                 if let Some(usage) = usage {
@@ -455,9 +460,9 @@ impl HwApp {
                         ui.column().w_fill().gap(8).children(|ui| {
                             ui.row().w_fill().gap(16).items_center().children(|ui| {
                                 dot(ui, theme::DOWNLOAD);
-                                ui.text(t!("traffic-down", rate = format::rate(traffic.rx_rate))).text_sm().font_medium();
+                                ui.text(t!("traffic-down", rate = format::rate(traffic.rx_rate))).text_sm().font_medium().selectable();
                                 dot(ui, theme::UPLOAD);
-                                ui.text(t!("traffic-up", rate = format::rate(traffic.tx_rate))).text_sm().font_medium();
+                                ui.text(t!("traffic-up", rate = format::rate(traffic.tx_rate))).text_sm().font_medium().selectable();
                             });
                             let series = [
                                 Series { values: &traffic.rx_history, color: theme::DOWNLOAD },
@@ -482,11 +487,30 @@ impl HwApp {
         };
         let style = if wide { Style::row().items_start() } else { Style::column() };
         ui.container(style.w_fill().gap(20)).children(|ui| match self.settings.device_view {
-            DeviceView::Graph => {
-                ui.column().w_fill().children(|ui| {
-                    graph_view(ui, &scan.root, &mut self.graph, &mut self.selected, &self.query, self.show_bridges, panel_height);
-                });
-                self.detail_panel(ui, scan, detail_width, panel_height);
+            DeviceView::Map => {
+                if wide {
+                    ui.scroll().w_fill().h(height).children(|ui| {
+                        ui.column().w_fill().pr(10).children(|ui| {
+                            device_map(
+                                ui,
+                                MapView { root: &scan.root, query: &self.query, show_bridges: self.show_bridges, root_header: true },
+                                &mut self.map,
+                                &mut self.selected,
+                            );
+                        });
+                    });
+                    self.detail_panel(ui, scan, detail_width, height);
+                } else {
+                    if self.selected.is_some() {
+                        self.detail_panel(ui, scan, detail_width, panel_height);
+                    }
+                    device_map(
+                        ui,
+                        MapView { root: &scan.root, query: &self.query, show_bridges: self.show_bridges, root_header: true },
+                        &mut self.map,
+                        &mut self.selected,
+                    );
+                }
             }
             DeviceView::Categories => {
                 if wide {
@@ -514,7 +538,7 @@ impl HwApp {
             let mut view = Some(self.settings.device_view);
             let changed = ui.toggle_group(&mut view).children(|group| {
                 group.item(DeviceView::Tree, t!("view-tree")).icon(IconName::ListTree);
-                group.item(DeviceView::Graph, t!("view-graph")).icon(IconName::Diagram);
+                group.item(DeviceView::Map, t!("view-map")).icon(IconName::Diagram);
                 group.item(DeviceView::Categories, t!("view-categories")).icon(IconName::Modules);
             });
             if changed && let Some(view) = view {
@@ -522,40 +546,19 @@ impl HwApp {
                 self.save_settings(ui);
             }
             ui.checkbox(&mut self.show_bridges, t!("tree-show-bridges"));
-            if self.settings.device_view != DeviceView::Graph {
+            if self.settings.device_view != DeviceView::Map {
                 return;
             }
             if !narrow {
                 ui.spacer();
-                ui.text(t!("graph-hint")).text_sm().muted();
+                ui.text(t!("map-hint")).text_sm().muted().selectable();
             }
-            let zoom = self.graph.zoom();
-            if ui.button(t!("graph-zoom-out")).icon(IconName::ZoomOut).outline().icon_only().tooltip(t!("graph-zoom-out")).clicked() {
-                self.graph.zoom_by(1.0 / ZOOM_STEP);
+            if ui.button(t!("map-expand-all")).icon(IconName::ExpandAll).outline().icon_only().tooltip(t!("map-expand-all")).clicked() {
+                self.map.expand_all();
             }
-            ui.text(format!("{:.0}%", zoom * 100.0)).text_sm().mono().muted();
-            if ui.button(t!("graph-zoom-in")).icon(IconName::ZoomIn).outline().icon_only().tooltip(t!("graph-zoom-in")).clicked() {
-                self.graph.zoom_by(ZOOM_STEP);
-            }
-            if ui.button(t!("graph-fit")).icon(IconName::Expand).outline().icon_only().tooltip(t!("graph-fit")).clicked() {
-                self.graph.fit();
-            }
-            let locate = ui.button(t!("graph-locate")).icon(IconName::Locate).outline().icon_only().disabled(self.selected.is_none());
-            if locate.tooltip(t!("graph-locate")).clicked() {
-                self.graph.locate();
-            }
-            if ui.button(t!("graph-expand-all")).icon(IconName::ExpandAll).outline().icon_only().tooltip(t!("graph-expand-all")).clicked() {
-                self.graph.expand_all(&scan.root);
-            }
-            if ui
-                .button(t!("graph-collapse-all"))
-                .icon(IconName::CollapseAll)
-                .outline()
-                .icon_only()
-                .tooltip(t!("graph-collapse-all"))
-                .clicked()
+            if ui.button(t!("map-collapse-all")).icon(IconName::CollapseAll).outline().icon_only().tooltip(t!("map-collapse-all")).clicked()
             {
-                self.graph.collapse_all(&scan.root);
+                self.map.collapse_all(&scan.root, self.show_bridges);
             }
         });
     }
@@ -630,7 +633,7 @@ fn gpu_live(ui: &mut Ui<'_>, stats: Option<&Gpu>, chip: Option<&Chip>, history: 
     ui.column().w_fill().gap(8).children(|ui| {
         ui.row().w_fill().gap(8).items_center().children(|ui| {
             dot(ui, theme::GRAPHICS);
-            ui.text(t!("gpu-live")).text_sm().font_medium();
+            ui.text(t!("gpu-live")).text_sm().font_medium().selectable();
         });
         mini_stats(ui, items, theme::GRAPHICS);
         if let Some(history) = history.filter(|h| h.len() > 1) {
@@ -648,7 +651,7 @@ fn health_block(ui: &mut Ui<'_>, health: &Health) {
     ui.column().w_fill().gap(10).p(12).rounded(8).bg(color.alpha(0.07)).border(1, color.alpha(0.3)).children(|ui| {
         ui.row().w_fill().gap(10).items_center().children(|ui| {
             ui.icon(icon).size(18).text_color(color);
-            ui.text(t!("health-title")).font_semibold().w_fill();
+            ui.text(t!("health-title")).font_semibold().w_fill().selectable();
             let badge = ui.badge(i18n::text(status));
             match health.status() {
                 Status::Good => drop(badge.success()),
@@ -658,8 +661,8 @@ fn health_block(ui: &mut Ui<'_>, health: &Health) {
         });
         if let Some(life) = health.life_left() {
             ui.row().w_fill().justify_between().children(|ui| {
-                ui.text(t!("health-life")).text_sm().muted();
-                ui.text(format!("{:.0}%", life * 100.0)).text_sm().font_semibold();
+                ui.text(t!("health-life")).text_sm().muted().selectable();
+                ui.text(format!("{:.0}%", life * 100.0)).text_sm().font_semibold().selectable();
             });
             bar(ui, "health-life", life, color);
         }
@@ -736,14 +739,14 @@ fn flag_groups(ui: &mut Ui<'_>, cpu: &Node, query: &str) -> bool {
                         icon_chip(ui, group.icon(), group.color(), 14.0);
                         ui.column().w_fill().gap(2).children(|ui| {
                             ui.row().w_fill().gap(6).items_center().children(|ui| {
-                                ui.text(i18n::text(group.id())).font_semibold().w_fill();
+                                ui.text(i18n::text(group.id())).font_semibold().w_fill().selectable();
                                 ui.badge(members.len().to_string());
                             });
-                            ui.text(i18n::text(&format!("{}.description", group.id()))).text_sm().muted();
+                            ui.text(i18n::text(&format!("{}.description", group.id()))).text_sm().muted().selectable();
                             if *group == FlagGroup::Vector
                                 && let Some(best) = flags::best_vector(&names)
                             {
-                                ui.text(t!("flags-best", name = best)).text_sm().font_medium().text_color(group.color());
+                                ui.text(t!("flags-best", name = best)).text_sm().font_medium().text_color(group.color()).selectable();
                             }
                         });
                     });
@@ -758,8 +761,8 @@ fn flag_groups(ui: &mut Ui<'_>, cpu: &Node, query: &str) -> bool {
                 ui.row().w_fill().gap(10).items_center().children(|ui| {
                     icon_chip(ui, group.icon(), group.color(), 14.0);
                     ui.column().w_fill().gap(1).children(|ui| {
-                        ui.text(i18n::text(group.id())).font_semibold();
-                        ui.text(i18n::text(&format!("{}.description", group.id()))).text_sm().muted();
+                        ui.text(i18n::text(group.id())).font_semibold().selectable();
+                        ui.text(i18n::text(&format!("{}.description", group.id()))).text_sm().muted().selectable();
                     });
                     ui.badge(members.len().to_string());
                 });
@@ -770,7 +773,7 @@ fn flag_groups(ui: &mut Ui<'_>, cpu: &Node, query: &str) -> bool {
                             continue;
                         }
                         ui.row().w_fill().gap(12).items_start().children(|ui| {
-                            ui.text(i18n::text(family.id())).text_sm().font_medium().text_color(group.color()).w(FAMILY_WIDTH);
+                            ui.text(i18n::text(family.id())).text_sm().font_medium().text_color(group.color()).w(FAMILY_WIDTH).selectable();
                             ui.flow().w_fill().gap(6).children(|ui| {
                                 for flag in family_members {
                                     flag_badge(ui, flag, family);
@@ -790,7 +793,7 @@ fn flag_groups(ui: &mut Ui<'_>, cpu: &Node, query: &str) -> bool {
         if !expert {
             ui.separator();
             ui.row().w_fill().gap(10).items_center().children(|ui| {
-                ui.text(t!("flags-simple-hint")).text_sm().muted().w_fill();
+                ui.text(t!("flags-simple-hint")).text_sm().muted().w_fill().selectable();
                 show_all = ui.button(t!("flags-show-all")).small().outline().clicked();
             });
         }
@@ -816,16 +819,16 @@ fn essentials(ui: &mut Ui<'_>, names: &[&str]) {
     ui.card().children(|ui| {
         ui.row().w_fill().gap(10).items_center().children(|ui| {
             icon_chip(ui, IconName::Check, theme::CPU, 14.0);
-            ui.heading(t!("flags-essentials"));
+            ui.heading(t!("flags-essentials")).selectable();
         });
         if let Some(level) = flags::x86_level(names) {
             ui.row().w_fill().gap(14).items_center().children(|ui| {
                 ui.column().px(14).py(10).rounded(8).bg(theme::CPU.alpha(0.12)).children(|ui| {
-                    ui.text(format!("x86-64-v{level}")).font_bold().text_size(20).text_color(theme::CPU);
+                    ui.text(format!("x86-64-v{level}")).font_bold().text_size(20).text_color(theme::CPU).selectable();
                 });
                 ui.column().w_fill().gap(2).children(|ui| {
-                    ui.text(t!("flags-level")).font_semibold();
-                    ui.text(t!("flags-level.detail")).text_sm().muted();
+                    ui.text(t!("flags-level")).font_semibold().selectable();
+                    ui.text(t!("flags-level.detail")).text_sm().muted().selectable();
                 });
             });
         }
@@ -835,8 +838,8 @@ fn essentials(ui: &mut Ui<'_>, names: &[&str]) {
                 ui.row().w_fill().gap(8).items_start().px(10).py(8).rounded(8).bg(color.alpha(0.1)).children(|ui| {
                     ui.icon(if feature.present { IconName::Check } else { IconName::Close }).size(14).text_color(color);
                     ui.column().w_fill().gap(2).children(|ui| {
-                        ui.text(feature.label).text_sm().font_semibold().text_color(color);
-                        ui.text(i18n::text(feature.id)).text_sm().muted();
+                        ui.text(feature.label).text_sm().font_semibold().text_color(color).selectable();
+                        ui.text(i18n::text(feature.id)).text_sm().muted().selectable();
                     });
                 });
             }
@@ -848,15 +851,15 @@ fn cache_table(ui: &mut Ui<'_>, caches: &[&Node]) {
     ui.card().children(|ui| {
         ui.row().w_fill().gap(10).items_center().children(|ui| {
             icon_chip(ui, IconName::Layers, theme::MEMORY, 14.0);
-            ui.heading(t!("cache-title"));
+            ui.heading(t!("cache-title")).selectable();
         });
         let columns = [("cache-total", None), ("cache-layout", Some("per_instance")), ("cache-ways", Some("ways"))];
         let muted = ui.theme().muted_foreground;
         ui.row().w_fill().gap(8).children(|ui| {
-            ui.text(t!("cache-level")).text_sm().muted().w(CACHE_NAME);
+            ui.text(t!("cache-level")).text_sm().muted().w(CACHE_NAME).selectable();
             for (column, help) in columns {
                 ui.row().w_fill().gap(5).items_center().children(|ui| {
-                    ui.text(i18n::text(column)).text_sm().muted().truncate();
+                    ui.text(i18n::text(column)).text_sm().muted().truncate().selectable();
                     if let Some(help) = help.and_then(i18n::config_help) {
                         ui.icon(IconName::Info).size(12).text_color(muted.alpha(0.7)).tooltip(help);
                     }
@@ -867,15 +870,20 @@ fn cache_table(ui: &mut Ui<'_>, caches: &[&Node]) {
             ui.separator();
             ui.row().w_fill().gap(8).items_center().children(|ui| {
                 let name = cache.description.as_deref().map(i18n::description).unwrap_or_else(|| cache.id.clone());
-                ui.text(name).text_sm().font_medium().w(CACHE_NAME);
-                ui.text(cache.size.map(format::bytes).unwrap_or_default()).text_sm().font_semibold().text_color(theme::MEMORY).w_fill();
+                ui.text(name).text_sm().font_medium().w(CACHE_NAME).selectable();
+                ui.text(cache.size.map(format::bytes).unwrap_or_default())
+                    .text_sm()
+                    .font_semibold()
+                    .text_color(theme::MEMORY)
+                    .w_fill()
+                    .selectable();
                 let layout = match (cache.config("instances"), cache.config("per_instance")) {
                     (Some(count), Some(each)) => format!("{count} × {each}"),
                     (None, Some(each)) => each.to_string(),
                     _ => "—".to_string(),
                 };
-                ui.text(layout).text_sm().w_fill();
-                ui.text(cache.config("ways").unwrap_or("—")).text_sm().w_fill();
+                ui.text(layout).text_sm().w_fill().selectable();
+                ui.text(cache.config("ways").unwrap_or("—")).text_sm().w_fill().selectable();
             });
         }
     });
@@ -915,8 +923,8 @@ fn filesystem_slices(disks: &[&Node]) -> Vec<Slice> {
 fn usage_row(ui: &mut Ui<'_>, name: &str, used: f64, total: f64, color: cpui::Color) {
     ui.column().w_fill().gap(6).children(|ui| {
         ui.row().w_fill().justify_between().children(|ui| {
-            ui.text(name).font_medium();
-            ui.text(format!("{} / {}", format::bytes(used), format::bytes(total))).text_sm().mono().muted();
+            ui.text(name).font_medium().selectable();
+            ui.text(format!("{} / {}", format::bytes(used), format::bytes(total))).text_sm().mono().muted().selectable();
         });
         bar(ui, name, (used / total.max(1.0)) as f32, color);
     });
