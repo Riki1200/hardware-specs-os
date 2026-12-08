@@ -10,8 +10,9 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License"></a>
 </p>
 
-A native hardware inspector for Linux, with preview builds for Windows and macOS, and a fast,
-GPU-accelerated interface built on [CPUI](https://github.com/DEEIX-AI/cpui).
+A native hardware inspector for Linux, with preview builds for Windows and macOS. Its interface is built on
+[CPUI](https://github.com/DEEIX-AI/cpui) and renders on the CPU, so it is light on memory and needs no GPU
+drivers: it also runs in virtual machines, over remote desktops and on machines with a broken graphics stack.
 
 On Linux it reads everything straight from the kernel (`/sys`, `/proc`, udev and SMBIOS), with no helper tools
 like `lshw`, `lspci` or `dmidecode`. A full scan of a typical desktop takes about 300 ms.

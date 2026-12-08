@@ -1,7 +1,7 @@
 pkgname=hardware-specs-os
 pkgver=0.8.0
 pkgrel=1
-pkgdesc="Native hardware inspector with a GPU-accelerated interface"
+pkgdesc="Native hardware inspector with a lightweight interface that needs no GPU"
 arch=('x86_64' 'aarch64')
 url="https://github.com/Riki1200/hardware-specs-os"
 license=('Apache-2.0')
