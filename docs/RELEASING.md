@@ -5,8 +5,8 @@
 Bump the version in `Cargo.toml`, `Cargo.lock` and `packaging/aur/PKGBUILD`, commit, then push a tag:
 
 ```sh
-git tag v0.8.0
-git push origin v0.8.0
+git tag v0.9.0
+git push origin v0.9.0
 ```
 
 The release workflow builds Linux archives, `.deb` and `.rpm` packages for x86-64 and ARM, Windows installers
@@ -20,7 +20,7 @@ checksums as a GitHub release.
 the release is published, refresh their versions and checksums:
 
 ```sh
-packaging/update-manifests.sh 0.8.0
+packaging/update-manifests.sh 0.9.0
 ```
 
 Then submit the winget folder to [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) (for example
