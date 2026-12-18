@@ -843,6 +843,11 @@ usage-packages-summary = { $count ->
         [one] Ein Paket aus { $manager }, { $size } installiert. Die meisten liegen in /usr und zählen daher zu System.
        *[other] { $count } Pakete aus { $manager }, { $size } installiert. Die meisten liegen in /usr und zählen daher zu System.
     }
+usage-windows-apps = Installierte Apps
+usage-windows-apps-summary = { $count ->
+        [one] Eine App in den Windows-Einstellungen, laut eigener Schätzung insgesamt { $size }. Ihre Dateien sind auch in den Kategorien oben enthalten.
+       *[other] { $count } Apps in den Windows-Einstellungen, laut eigener Schätzung insgesamt { $size }. Ihre Dateien sind auch in den Kategorien oben enthalten.
+    }
 toast-usage-done = Datenträgeranalyse abgeschlossen
 toast-usage-failed = Der Datenträger konnte nicht analysiert werden
 usage-apps = Apps

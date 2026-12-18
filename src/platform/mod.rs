@@ -102,7 +102,9 @@ pub const fn privileged_reads() -> bool {
 pub fn disk_usage(path: &str) -> Option<(f64, f64)> {
     #[cfg(unix)]
     return unix::usage(path);
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    return disk_space(path);
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = path;
         None

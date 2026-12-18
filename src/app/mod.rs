@@ -844,6 +844,14 @@ mod tests {
         storage.usage_kind = Some(Kind::System);
         let labels = screen.render(&mut storage);
         assert!(labels.iter().any(|l| l == "kernel-core"));
+        if let Some(packages) = storage.usage.as_mut().and_then(|r| r.packages.as_mut()) {
+            packages.manager = "windows".into();
+        }
+        let labels = screen.render(&mut storage);
+        assert!(!labels.iter().any(|l| l == "kernel-core"));
+        storage.usage_kind = Some(Kind::Apps);
+        let labels = screen.render(&mut storage);
+        assert!(labels.iter().any(|l| l == &i18n::text("usage-windows-apps")) && labels.iter().any(|l| l == "kernel-core"));
     }
 
     #[test]

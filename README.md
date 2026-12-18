@@ -45,9 +45,9 @@ like `lshw`, `lspci` or `dmidecode`. A full scan of a typical desktop takes abou
 - **Graphics**: cards and monitors with PCIe link, VRAM, driver, temperature and EDID details, plus live load
   and clocks on AMD and NVIDIA.
 - **Storage**: drives by type, partitions, mount points, live read and write rates and SMART health for NVMe
-  and SATA drives. On Linux it also shows what uses your disk: apps, games, documents, downloads, caches,
-  containers and virtual machines and more, with the largest folders and files in each, build folders such as
-  `node_modules` or `target` inside your projects, and the largest installed packages (dpkg, pacman or rpm).
+  and SATA drives. On Linux and Windows it also shows what uses your disk: apps, games, documents, downloads,
+  caches, containers and virtual machines and more, with the largest folders and files in each, build folders
+  such as `node_modules` or `target` inside your projects, and the largest installed packages.
 - **Network, Audio and Peripherals**: adapters with live traffic, sound devices with their jacks, and input
   devices, controllers, batteries and a USB map with negotiated speeds.
 - **Sensors and Activity**: every temperature, fan, voltage and power reading with history, device
@@ -98,6 +98,7 @@ The interface is the same everywhere, but each system exposes less than Linux:
 | Drive health | NVMe, no admin needed | No |
 | NVIDIA load, VRAM, temperature and power | Yes | No |
 | Boot mode and Secure Boot | Yes | No |
+| What uses the disk | The system drive, with apps and games named from the registry, Steam and Epic, and WSL distributions | No |
 
 ## Build from source
 

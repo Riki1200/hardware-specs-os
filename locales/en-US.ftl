@@ -843,6 +843,11 @@ usage-packages-summary = { $count ->
         [one] One package from { $manager }, { $size } as installed. Most of them live in /usr, so they are part of System.
        *[other] { $count } packages from { $manager }, { $size } as installed. Most of them live in /usr, so they are part of System.
     }
+usage-windows-apps = Installed apps
+usage-windows-apps-summary = { $count ->
+        [one] One app in Windows settings, { $size } in total by their own estimate. Their files are also counted in the categories above.
+       *[other] { $count } apps in Windows settings, { $size } in total by their own estimate. Their files are also counted in the categories above.
+    }
 toast-usage-done = Disk analysis finished
 toast-usage-failed = The disk could not be analyzed
 usage-apps = Apps

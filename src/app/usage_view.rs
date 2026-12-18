@@ -17,6 +17,7 @@ use crate::usage::{self, Item, Kind, Packages, Progress, Report};
 
 const ITEMS_SHOWN: usize = 12;
 const PACKAGES_SHOWN: usize = 10;
+const WINDOWS_APPS: &str = "windows";
 const VIRTUAL: Color = Color::hex(0xb07d48);
 const PROGRESS_REFRESH: Duration = Duration::from_millis(250);
 
@@ -271,22 +272,32 @@ impl HwApp {
             self.usage_kind = None;
         }
         if let Some(packages) = &report.packages
-            && matches!(kind, None | Some(Kind::System))
+            && kind.is_none_or(|k| k == packages_kind(packages))
         {
             usage_packages(ui, packages);
         }
     }
 }
 
+fn packages_kind(packages: &Packages) -> Kind {
+    if packages.manager == WINDOWS_APPS { Kind::Apps } else { Kind::System }
+}
+
 fn usage_packages(ui: &mut Ui<'_>, packages: &Packages) {
-    let color = kind_color(Kind::System);
+    let color = kind_color(packages_kind(packages));
+    let (title, summary) = if packages.manager == WINDOWS_APPS {
+        (t!("usage-windows-apps"), t!("usage-windows-apps-summary", count = packages.count, size = bytes(packages.bytes)))
+    } else {
+        (
+            t!("usage-packages"),
+            t!("usage-packages-summary", count = packages.count, size = bytes(packages.bytes), manager = packages.manager.as_str()),
+        )
+    };
     ui.card().children(|ui| {
         ui.row().w_fill().gap(10).items_center().children(|ui| {
             icon_chip(ui, IconName::Package, color, 14.0);
             ui.column().w_fill().gap(2).children(|ui| {
-                ui.heading(t!("usage-packages")).selectable();
-                let summary =
-                    t!("usage-packages-summary", count = packages.count, size = bytes(packages.bytes), manager = packages.manager.as_str());
+                ui.heading(title).selectable();
                 ui.text(summary).text_sm().muted().selectable();
             });
         });

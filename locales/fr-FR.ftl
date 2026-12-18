@@ -843,6 +843,11 @@ usage-packages-summary = { $count ->
         [one] Un paquet de { $manager }, { $size } une fois installés. La plupart sont dans /usr et font donc partie de Système.
        *[other] { $count } paquets de { $manager }, { $size } une fois installés. La plupart sont dans /usr et font donc partie de Système.
     }
+usage-windows-apps = Applications installées
+usage-windows-apps-summary = { $count ->
+        [one] Une application dans les paramètres de Windows, { $size } au total selon leur propre estimation. Leurs fichiers sont aussi comptés dans les catégories ci-dessus.
+       *[other] { $count } applications dans les paramètres de Windows, { $size } au total selon leur propre estimation. Leurs fichiers sont aussi comptés dans les catégories ci-dessus.
+    }
 toast-usage-done = Analyse du disque terminée
 toast-usage-failed = Impossible d'analyser le disque
 usage-apps = Applications

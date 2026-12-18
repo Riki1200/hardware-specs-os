@@ -8,9 +8,13 @@ use windows_sys::Win32::Devices::DeviceAndDriverInstallation::{
     SPDRP_LOCATION_INFORMATION, SPDRP_MFG, SPDRP_SERVICE, SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInfo, SetupDiGetClassDevsW,
     SetupDiGetDeviceInstanceIdW, SetupDiGetDeviceRegistryPropertyW, SetupDiOpenDevRegKey,
 };
-use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, INVALID_HANDLE_VALUE, SYSTEMTIME};
+use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, GetLastError, INVALID_HANDLE_VALUE, SYSTEMTIME};
 use windows_sys::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_TABLE2};
-use windows_sys::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDriveStringsW, GetVolumeInformationW};
+use windows_sys::Win32::Storage::FileSystem::{
+    BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE,
+    FILE_SHARE_READ, FILE_SHARE_WRITE, GetCompressedFileSizeW, GetDiskFreeSpaceExW, GetDriveTypeW, GetFileInformationByHandle,
+    GetLogicalDriveStringsW, GetVolumeInformationW, INVALID_FILE_SIZE,
+};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
@@ -21,7 +25,8 @@ use windows_sys::Win32::System::Performance::{
 use windows_sys::Win32::System::Power::{CallNtPowerInformation, GetSystemPowerStatus, ProcessorInformation, SYSTEM_POWER_STATUS};
 use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
 use windows_sys::Win32::System::Registry::{
-    HKEY, HKEY_LOCAL_MACHINE, KEY_READ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegCloseKey, RegGetValueW, RegQueryValueExW,
+    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegCloseKey, RegEnumKeyExW, RegGetValueW,
+    RegOpenKeyExW, RegQueryValueExW,
 };
 use windows_sys::Win32::System::SystemInformation::{
     GetFirmwareType, GetLogicalProcessorInformationEx, GetSystemFirmwareTable, GetSystemInfo, GetTickCount64, GlobalMemoryStatusEx,
@@ -91,27 +96,156 @@ fn from_wide(buffer: &[u16]) -> String {
 }
 
 fn registry_string(key: &str, value: &str) -> Option<String> {
+    registry_string_in(HKEY_LOCAL_MACHINE, key, value)
+}
+
+fn registry_string_in(root: HKEY, key: &str, value: &str) -> Option<String> {
     let (key, value) = (wide(key), wide(value));
     let mut size = 0u32;
-    if unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, key.as_ptr(), value.as_ptr(), RRF_RT_REG_SZ, null_mut(), null_mut(), &mut size) } != 0 {
+    if unsafe { RegGetValueW(root, key.as_ptr(), value.as_ptr(), RRF_RT_REG_SZ, null_mut(), null_mut(), &mut size) } != 0 {
         return None;
     }
     let mut buffer = vec![0u16; size as usize / 2 + 1];
-    let status = unsafe {
-        RegGetValueW(HKEY_LOCAL_MACHINE, key.as_ptr(), value.as_ptr(), RRF_RT_REG_SZ, null_mut(), buffer.as_mut_ptr().cast(), &mut size)
-    };
+    let status =
+        unsafe { RegGetValueW(root, key.as_ptr(), value.as_ptr(), RRF_RT_REG_SZ, null_mut(), buffer.as_mut_ptr().cast(), &mut size) };
     let text = from_wide(&buffer);
     (status == 0 && !text.is_empty()).then_some(text)
 }
 
 fn registry_dword(key: &str, value: &str) -> Option<u32> {
+    registry_dword_in(HKEY_LOCAL_MACHINE, key, value)
+}
+
+fn registry_dword_in(root: HKEY, key: &str, value: &str) -> Option<u32> {
     let (key, value) = (wide(key), wide(value));
     let mut data = 0u32;
     let mut size = size_of::<u32>() as u32;
-    let status = unsafe {
-        RegGetValueW(HKEY_LOCAL_MACHINE, key.as_ptr(), value.as_ptr(), RRF_RT_REG_DWORD, null_mut(), (&raw mut data).cast(), &mut size)
-    };
+    let status =
+        unsafe { RegGetValueW(root, key.as_ptr(), value.as_ptr(), RRF_RT_REG_DWORD, null_mut(), (&raw mut data).cast(), &mut size) };
     (status == 0).then_some(data)
+}
+
+fn registry_subkeys(root: HKEY, key: &str) -> Vec<String> {
+    let key = wide(key);
+    let mut handle: HKEY = null_mut();
+    if unsafe { RegOpenKeyExW(root, key.as_ptr(), 0, KEY_READ, &mut handle) } != 0 {
+        return Vec::new();
+    }
+    let mut names = Vec::new();
+    let mut name = [0u16; 256];
+    for index in 0.. {
+        let mut length = name.len() as u32;
+        let status =
+            unsafe { RegEnumKeyExW(handle, index, name.as_mut_ptr(), &mut length, null_mut(), null_mut(), null_mut(), null_mut()) };
+        if status != 0 {
+            break;
+        }
+        names.push(String::from_utf16_lossy(&name[..length as usize]));
+    }
+    unsafe { RegCloseKey(handle) };
+    names
+}
+
+fn wide_path(path: &std::path::Path) -> Vec<u16> {
+    use std::os::windows::ffi::OsStrExt;
+    path.as_os_str().encode_wide().chain([0]).collect()
+}
+
+pub fn disk_space(path: &str) -> Option<(f64, f64)> {
+    let path = wide(path);
+    let (mut available, mut total, mut free) = (0u64, 0u64, 0u64);
+    if unsafe { GetDiskFreeSpaceExW(path.as_ptr(), &mut available, &mut total, &mut free) } == 0 || total == 0 {
+        return None;
+    }
+    Some((total as f64, total.saturating_sub(free) as f64))
+}
+
+pub fn compressed_size(path: &std::path::Path) -> Option<u64> {
+    let name = wide_path(path);
+    let mut high = 0u32;
+    let low = unsafe { GetCompressedFileSizeW(name.as_ptr(), &mut high) };
+    if low == INVALID_FILE_SIZE && unsafe { GetLastError() } != 0 {
+        return None;
+    }
+    Some((u64::from(high) << 32) | u64::from(low))
+}
+
+pub fn link_count(path: &std::path::Path) -> Option<u32> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+    let file = std::fs::OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+        .ok()?;
+    let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+    (unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } != 0).then_some(info.nNumberOfLinks)
+}
+
+const SHELL_FOLDERS: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders";
+
+pub fn known_folders() -> Vec<(String, std::path::PathBuf)> {
+    [
+        ("DESKTOP", "Desktop"),
+        ("DOCUMENTS", "Personal"),
+        ("DOWNLOAD", "{374DE290-123F-4565-9164-39C4925E467B}"),
+        ("MUSIC", "My Music"),
+        ("PICTURES", "My Pictures"),
+        ("VIDEOS", "My Video"),
+    ]
+    .into_iter()
+    .filter_map(|(key, value)| Some((key.to_string(), registry_string_in(HKEY_CURRENT_USER, SHELL_FOLDERS, value)?.into())))
+    .collect()
+}
+
+const UNINSTALL: [(bool, &str); 3] = [
+    (false, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+    (false, r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
+    (true, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
+];
+
+pub fn installed_apps() -> Vec<(String, u64, Option<std::path::PathBuf>)> {
+    let mut apps = Vec::new();
+    for (user, key) in UNINSTALL {
+        let root = if user { HKEY_CURRENT_USER } else { HKEY_LOCAL_MACHINE };
+        for sub in registry_subkeys(root, key) {
+            let path = format!(r"{key}\{sub}");
+            let Some(name) = registry_string_in(root, &path, "DisplayName") else {
+                continue;
+            };
+            let release = registry_string_in(root, &path, "ReleaseType").unwrap_or_default();
+            if registry_dword_in(root, &path, "SystemComponent") == Some(1)
+                || registry_string_in(root, &path, "ParentKeyName").is_some()
+                || release.contains("Update")
+                || release == "Hotfix"
+            {
+                continue;
+            }
+            let bytes = u64::from(registry_dword_in(root, &path, "EstimatedSize").unwrap_or(0)) * 1024;
+            let location = registry_string_in(root, &path, "InstallLocation").map(std::path::PathBuf::from);
+            apps.push((name, bytes, location));
+        }
+    }
+    apps
+}
+
+const LXSS: &str = r"Software\Microsoft\Windows\CurrentVersion\Lxss";
+
+pub fn wsl_distros() -> Vec<(String, std::path::PathBuf)> {
+    registry_subkeys(HKEY_CURRENT_USER, LXSS)
+        .into_iter()
+        .filter_map(|id| {
+            let key = format!(r"{LXSS}\{id}");
+            let name = registry_string_in(HKEY_CURRENT_USER, &key, "DistributionName")?;
+            let base = registry_string_in(HKEY_CURRENT_USER, &key, "BasePath")?;
+            Some((name, std::path::PathBuf::from(base.trim_start_matches(r"\\?\"))))
+        })
+        .collect()
+}
+
+pub fn steam_path() -> Option<std::path::PathBuf> {
+    registry_string_in(HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath").map(std::path::PathBuf::from)
 }
 
 fn filetime(time: FILETIME) -> u64 {

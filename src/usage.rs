@@ -1,14 +1,17 @@
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Instant;
 
 use serde_json::{Value, json};
 
-pub const SUPPORTED: bool = cfg!(target_os = "linux");
+#[cfg_attr(not(windows), allow(dead_code))]
+mod windows;
+
+pub const SUPPORTED: bool = cfg!(any(target_os = "linux", windows));
 const ITEMS_PER_KIND: usize = 40;
 const PACKAGES_KEPT: usize = 40;
 const MAX_THREADS: usize = 8;
@@ -157,6 +160,14 @@ pub fn parse_rpm(text: &str) -> Vec<(String, u64)> {
 }
 
 fn packages() -> Option<Packages> {
+    #[cfg(windows)]
+    return windows::packages();
+    #[cfg(not(windows))]
+    return linux_packages();
+}
+
+#[cfg(not(windows))]
+fn linux_packages() -> Option<Packages> {
     if let Ok(status) = fs::read_to_string("/var/lib/dpkg/status") {
         return Packages::summarize("dpkg", parse_dpkg(&status));
     }
@@ -164,10 +175,10 @@ fn packages() -> Option<Packages> {
         let sizes = entries.flatten().filter_map(|e| parse_pacman(&fs::read_to_string(e.path().join("desc")).ok()?)).collect();
         return Packages::summarize("pacman", sizes);
     }
-    let output = Command::new("rpm")
+    let output = std::process::Command::new("rpm")
         .args(["-qa", "--queryformat", "%{NAME}\\t%{SIZE}\\n"])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
         .output()
         .ok()
         .filter(|o| o.status.success())?;
@@ -303,10 +314,23 @@ impl Rule {
     }
 }
 
+#[cfg(windows)]
+fn key(path: &Path) -> Cow<'_, Path> {
+    let text = path.to_string_lossy().replace('/', "\\").to_lowercase();
+    let text = if text.len() > 3 { text.trim_end_matches('\\') } else { text.as_str() };
+    Cow::Owned(PathBuf::from(text))
+}
+
+#[cfg(not(windows))]
+fn key(path: &Path) -> Cow<'_, Path> {
+    Cow::Borrowed(path)
+}
+
 #[derive(Debug, Default)]
 pub struct Plan {
     pub mount: String,
     pub roots: Vec<PathBuf>,
+    pub unique: HashSet<PathBuf>,
     pub rules: HashMap<PathBuf, Rule>,
     pub skip: HashSet<PathBuf>,
     pub allocated: bool,
@@ -435,7 +459,20 @@ fn flatpak_names(installations: &[PathBuf]) -> HashMap<String, String> {
 }
 
 fn canonical(path: PathBuf) -> PathBuf {
+    if cfg!(windows) {
+        return path;
+    }
     fs::canonicalize(&path).unwrap_or(path)
+}
+
+impl Plan {
+    fn add(&mut self, path: &Path, rule: Rule) {
+        self.rules.insert(key(path).into_owned(), rule);
+    }
+
+    fn has(&self, path: &Path) -> bool {
+        self.rules.contains_key(&*key(path))
+    }
 }
 
 const DEVELOPMENT: &[&str] = &[
@@ -519,22 +556,27 @@ fn virtual_dirs(home: &Path) -> Vec<(PathBuf, &'static str, bool)> {
     ]
 }
 
+fn folder_kind(key: &str) -> Option<Kind> {
+    match key {
+        "DOCUMENTS" => Some(Kind::Documents),
+        "DOWNLOAD" => Some(Kind::Downloads),
+        "DESKTOP" => Some(Kind::Desktop),
+        "PICTURES" => Some(Kind::Pictures),
+        "VIDEOS" => Some(Kind::Videos),
+        "MUSIC" => Some(Kind::Music),
+        _ => None,
+    }
+}
+
 pub fn rules_for(home: &Path, user_dirs: &[(String, PathBuf)], steam: &[(PathBuf, HashMap<String, String>)]) -> Plan {
     let mut plan = Plan::default();
     let rules = &mut plan.rules;
     rules.insert(PathBuf::from("/"), Rule { full_names: true, ..Rule::split(Kind::System, "/") });
     rules.insert(home.to_path_buf(), Rule::split(Kind::Personal, "~"));
     for (key, path) in user_dirs {
-        let kind = match key.as_str() {
-            "DOCUMENTS" => Kind::Documents,
-            "DOWNLOAD" => Kind::Downloads,
-            "DESKTOP" => Kind::Desktop,
-            "PICTURES" => Kind::Pictures,
-            "VIDEOS" => Kind::Videos,
-            "MUSIC" => Kind::Music,
-            _ => continue,
-        };
-        rules.insert(path.clone(), Rule::split(kind, &path.file_name().unwrap_or_default().to_string_lossy()));
+        if let Some(kind) = folder_kind(key) {
+            rules.insert(path.clone(), Rule::split(kind, &path.file_name().unwrap_or_default().to_string_lossy()));
+        }
     }
     rules.insert(home.join(".cache"), Rule::split(Kind::Caches, ".cache"));
     rules.insert(home.join(".local/share/Trash"), Rule::whole(Kind::Trash, "Trash"));
@@ -572,6 +614,14 @@ pub fn rules_for(home: &Path, user_dirs: &[(String, PathBuf)], steam: &[(PathBuf
 }
 
 pub fn plan() -> Option<Plan> {
+    #[cfg(windows)]
+    return windows::plan();
+    #[cfg(not(windows))]
+    return linux_plan();
+}
+
+#[cfg(not(windows))]
+fn linux_plan() -> Option<Plan> {
     let home = canonical(crate::platform::home()?);
     let mounts = parse_mountinfo(&fs::read_to_string("/proc/self/mountinfo").ok()?);
     let (volume, roots) = volume_of(&mounts, &home)?;
@@ -619,6 +669,7 @@ struct Job {
     dev: u64,
     slot: usize,
     kind: Kind,
+    unique: bool,
     rule: Option<Rule>,
 }
 
@@ -629,6 +680,7 @@ struct Shared<'a> {
     ready: Condvar,
     slots: Mutex<Vec<Slot>>,
     linked: Mutex<HashSet<(u64, u64)>>,
+    roots: HashSet<PathBuf>,
     unreadable: AtomicU64,
 }
 
@@ -642,7 +694,7 @@ struct Stat {
 }
 
 #[cfg(unix)]
-fn stat(meta: &fs::Metadata, allocated: bool) -> Stat {
+fn stat(meta: &fs::Metadata, _path: &Path, allocated: bool) -> Stat {
     use std::os::unix::fs::MetadataExt;
     Stat {
         dir: meta.is_dir(),
@@ -654,9 +706,38 @@ fn stat(meta: &fs::Metadata, allocated: bool) -> Stat {
     }
 }
 
-#[cfg(not(unix))]
-fn stat(meta: &fs::Metadata, _allocated: bool) -> Stat {
+#[cfg(windows)]
+fn stat(meta: &fs::Metadata, path: &Path, _allocated: bool) -> Stat {
+    use std::os::windows::fs::MetadataExt;
+    const SPARSE: u32 = 0x200;
+    const COMPRESSED: u32 = 0x800;
+    const OFFLINE: u32 = 0x1000;
+    const RECALL_ON_OPEN: u32 = 0x4_0000;
+    const RECALL_ON_DATA_ACCESS: u32 = 0x40_0000;
+    let attributes = meta.file_attributes();
+    let bytes = if !meta.is_file() || attributes & (OFFLINE | RECALL_ON_OPEN | RECALL_ON_DATA_ACCESS) != 0 {
+        0
+    } else if attributes & (SPARSE | COMPRESSED) != 0 {
+        crate::platform::compressed_size(path).unwrap_or(meta.len())
+    } else {
+        meta.len()
+    };
+    Stat { dir: meta.is_dir(), file: meta.is_file(), bytes, dev: 0, ino: 0, links: 1 }
+}
+
+#[cfg(not(any(unix, windows)))]
+fn stat(meta: &fs::Metadata, _path: &Path, _allocated: bool) -> Stat {
     Stat { dir: meta.is_dir(), file: meta.is_file(), bytes: meta.len(), dev: 0, ino: 0, links: 1 }
+}
+
+#[cfg(windows)]
+fn shared_links(_path: &Path, _info: &Stat) -> bool {
+    crate::platform::link_count(_path).is_some_and(|n| n > 1)
+}
+
+#[cfg(not(windows))]
+fn shared_links(_path: &Path, info: &Stat) -> bool {
+    info.links > 1
 }
 
 impl Shared<'_> {
@@ -667,7 +748,7 @@ impl Shared<'_> {
     }
 
     fn child_slot(&self, job: &Job, path: &Path, name: &str, dir: bool) -> (usize, Kind, Option<Rule>) {
-        if let Some(rule) = self.plan.rules.get(path) {
+        if let Some(rule) = self.plan.rules.get(&*key(path)) {
             let slot = self.slot(rule.kind, rule.name.clone(), path.to_path_buf());
             return (slot, rule.kind, rule.split.then(|| rule.clone()));
         }
@@ -739,17 +820,22 @@ impl Shared<'_> {
             let Ok(meta) = entry.metadata() else {
                 continue;
             };
-            let info = stat(&meta, self.plan.allocated);
             let path = entry.path();
+            let info = stat(&meta, &path, self.plan.allocated);
             if info.dir {
-                if info.dev != job.dev || self.plan.skip.contains(&path) || self.plan.roots.contains(&path) {
+                let normal = key(&path);
+                if info.dev != job.dev || self.plan.skip.contains(&*normal) || self.roots.contains(&*normal) {
                     continue;
                 }
+                let unique = job.unique || self.plan.unique.contains(&*normal);
                 let name = entry.file_name().to_string_lossy().to_string();
                 let (slot, kind, rule) = self.child_slot(&job, &path, &name, true);
-                children.push(Job { path, dev: info.dev, slot, kind, rule });
+                children.push(Job { path, dev: info.dev, slot, kind, unique, rule });
             } else if info.file {
                 files += 1;
+                if job.unique && shared_links(&path, &info) {
+                    continue;
+                }
                 if info.links > 1 {
                     let mut linked = self.linked.lock().unwrap_or_else(|e| e.into_inner());
                     if !linked.insert((info.dev, info.ino)) {
@@ -780,7 +866,7 @@ impl Shared<'_> {
 }
 
 fn root_rule(plan: &Plan, root: &Path) -> (Kind, String, Option<Rule>) {
-    if let Some(rule) = plan.rules.get(root) {
+    if let Some(rule) = plan.rules.get(&*key(root)) {
         return (rule.kind, rule.name.clone(), rule.split.then(|| rule.clone()));
     }
     (Kind::System, root.to_string_lossy().to_string(), None)
@@ -794,6 +880,7 @@ pub fn walk(plan: &Plan, progress: &Progress) -> Option<(Vec<Item>, u64)> {
         ready: Condvar::new(),
         slots: Mutex::new(Vec::new()),
         linked: Mutex::new(HashSet::new()),
+        roots: plan.roots.iter().map(|r| key(r).into_owned()).collect(),
         unreadable: AtomicU64::new(0),
     };
     let mut jobs = Vec::new();
@@ -803,7 +890,8 @@ pub fn walk(plan: &Plan, progress: &Progress) -> Option<(Vec<Item>, u64)> {
         };
         let (kind, name, rule) = root_rule(plan, root);
         let slot = shared.slot(kind, name, root.clone());
-        jobs.push(Job { path: root.clone(), dev: stat(&meta, plan.allocated).dev, slot, kind, rule });
+        let unique = plan.unique.contains(&*key(root));
+        jobs.push(Job { path: root.clone(), dev: stat(&meta, root, plan.allocated).dev, slot, kind, unique, rule });
     }
     shared.push(jobs);
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(MAX_THREADS);

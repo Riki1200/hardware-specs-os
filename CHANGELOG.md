@@ -3,6 +3,14 @@
 All notable changes to Hardware Specs OS. Downloads for every version are on the
 [releases page](https://github.com/Riki1200/hardware-specs-os/releases).
 
+## [Unreleased]
+
+### Added
+
+- **What is using your disk on Windows.** The Storage page analyzes the system drive and sorts it into the same categories as on Linux: apps and games named from the list of installed programs, Steam and the Epic Games Launcher, WSL distributions, Docker, Hyper-V and VirtualBox disks, caches such as Temp, Windows Update and shader caches, the Recycle Bin, development tools such as Visual Studio and the Windows SDK, and the build folders inside your projects.
+- An **Installed apps** card lists the largest programs as Windows settings reports them.
+- Files that only live in OneDrive count as the space they really take, compressed files count at their compressed size, and files that Windows keeps in both WinSxS and System32 are counted once.
+
 ## [0.10.0] - 2026-12-18
 
 ### Added
