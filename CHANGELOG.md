@@ -3,7 +3,7 @@
 All notable changes to Hardware Specs OS. Downloads for every version are on the
 [releases page](https://github.com/Riki1200/hardware-specs-os/releases).
 
-## [Unreleased]
+## [0.11.0] - 2026-12-18
 
 ### Added
 
@@ -134,6 +134,7 @@ All notable changes to Hardware Specs OS. Downloads for every version are on the
 - JSON export and a command-line mode.
 - Application icon, desktop entry and install script.
 
+[0.11.0]: https://github.com/Riki1200/hardware-specs-os/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/Riki1200/hardware-specs-os/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/Riki1200/hardware-specs-os/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/Riki1200/hardware-specs-os/compare/v0.7.0...v0.8.0

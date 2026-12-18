@@ -1,6 +1,6 @@
 [package]
 name = "hardware-specs-os"
-version = "0.10.0"
+version = "0.11.0"
 edition = "2024"
 rust-version = "1.89"
 description = "A native hardware inspector for Linux, Windows and macOS with a lightweight UI that renders on the CPU, built on CPUI"

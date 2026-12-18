@@ -1,5 +1,5 @@
 pkgname=hardware-specs-os
-pkgver=0.10.0
+pkgver=0.11.0
 pkgrel=1
 pkgdesc="Native hardware inspector with a lightweight interface that needs no GPU"
 arch=('x86_64' 'aarch64')
