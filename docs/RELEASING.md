@@ -6,8 +6,8 @@ Add a section for the new version to [`CHANGELOG.md`](../CHANGELOG.md), bump the
 `Cargo.lock` and `packaging/aur/PKGBUILD`, commit, then push a tag:
 
 ```sh
-git tag v0.9.0
-git push origin v0.9.0
+git tag v0.10.0
+git push origin v0.10.0
 ```
 
 The release workflow builds Linux archives, `.deb` and `.rpm` packages for x86-64 and ARM, Windows installers
@@ -22,7 +22,7 @@ stops if that section is missing.
 the release is published, refresh their versions and checksums:
 
 ```sh
-packaging/update-manifests.sh 0.9.0
+packaging/update-manifests.sh 0.10.0
 ```
 
 Then submit the winget folder to [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) (for example
