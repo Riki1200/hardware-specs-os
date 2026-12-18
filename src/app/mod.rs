@@ -19,6 +19,7 @@ mod sections;
 mod security;
 mod sidebar;
 mod theme;
+mod usage_view;
 mod widgets;
 
 use std::collections::{HashMap, HashSet};
@@ -89,6 +90,9 @@ struct HwApp {
     health: HashMap<String, Health>,
     health_pending: Option<Receiver<HealthResult>>,
     health_checked: bool,
+    usage: Option<crate::usage::Report>,
+    usage_job: Option<usage_view::UsageJob>,
+    usage_kind: Option<crate::usage::Kind>,
     baseline: Option<baseline::Baseline>,
     alerts: Vec<Alert>,
     alerts_stale: bool,
@@ -134,6 +138,9 @@ impl HwApp {
             health: scan::read_health().into_iter().collect(),
             health_pending: None,
             health_checked: false,
+            usage: crate::usage::load(),
+            usage_job: None,
+            usage_kind: None,
             baseline: baseline::load(),
             alerts: Vec::new(),
             alerts_stale: true,
@@ -568,6 +575,7 @@ impl App for HwApp {
         }
         self.poll(ui);
         self.poll_health(ui);
+        self.poll_usage(ui);
         self.poll_benchmark(ui);
         self.sample(ui);
         let scan = self.scan.take();
@@ -645,6 +653,8 @@ mod tests {
         let mut app = HwApp::new(Settings { language: language.into(), ..Settings::default() });
         app.started = true;
         app.sampling = false;
+        app.baseline = None;
+        app.usage = None;
         app.scan = scan.map(|s| Scan { root: s.root.clone(), smbios: s.smbios, count: s.count, millis: s.millis });
         app
     }
@@ -777,6 +787,47 @@ mod tests {
         assert!(!labels.iter().any(|l| l == &i18n::text("tree-select")));
         tree.query = "cpu".into();
         screen.render(&mut tree);
+    }
+
+    #[test]
+    fn renders_storage_usage() {
+        use crate::usage::{Item, Kind, Report};
+        let _guard = language_lock();
+        i18n::install(i18n::DEFAULT_LANGUAGE);
+        let mut machine = Node::new(crate::model::Class::System, "computer");
+        let mut disk = Node::new(crate::model::Class::Disk, "disk");
+        disk.size = Some(1e12);
+        machine.children.push(disk);
+        machine.number(0);
+        let custom = Scan { root: machine, smbios: false, count: 1, millis: 1 };
+        let mut screen = Screen::new(cpui::Appearance::Dark);
+        let mut storage = app("en-US", Some(&custom));
+        storage.page = Page::Storage;
+        let labels = screen.render(&mut storage);
+        assert_eq!(labels.iter().any(|l| l == &i18n::text("usage-analyze")), crate::usage::SUPPORTED);
+        if !crate::usage::SUPPORTED {
+            return;
+        }
+        let item = |kind, name: &str, bytes| Item { kind, name: name.into(), path: format!("/home/me/{name}").into(), bytes };
+        storage.usage = Some(Report {
+            mount: "/home".into(),
+            size: 1_000_000_000_000,
+            used: 600_000_000_000,
+            compressed: true,
+            files: 1200,
+            unreadable: 3,
+            seconds: 2.5,
+            date: "2026-12-18 10:00".into(),
+            items: vec![item(Kind::Games, "Elden Ring", 300_000_000_000), item(Kind::Documents, "thesis", 100_000_000_000)],
+        });
+        let labels = screen.render(&mut storage);
+        for key in ["usage-games", "usage-documents", "usage-unmeasured", "usage-top", "usage-reanalyze"] {
+            assert!(labels.iter().any(|l| l == &i18n::text(key)), "{key} missing");
+        }
+        assert!(labels.iter().any(|l| l == "Elden Ring") && labels.iter().any(|l| l == "thesis"));
+        storage.usage_kind = Some(Kind::Games);
+        let labels = screen.render(&mut storage);
+        assert!(labels.iter().any(|l| l == "Elden Ring") && !labels.iter().any(|l| l == "thesis"));
     }
 
     #[test]

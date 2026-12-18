@@ -820,3 +820,38 @@ sensor-composite = Disque
 sensor-package-id-0 = Boîtier du processeur
 field-manufactured = Fabriqué
 manufactured-week = Semaine { $week } de { $year }
+
+usage-title = Ce qui occupe votre disque
+usage-intro = Parcourt les fichiers du disque qui contient votre dossier personnel pour montrer la place prise par les applications, les jeux, les documents et les caches. Cela prend quelques secondes et rien ne quitte votre ordinateur.
+usage-analyze = Analyser
+usage-reanalyze = Analyser à nouveau
+usage-cancel = Annuler
+usage-running = Analyse du disque…
+usage-progress = { $files } fichiers · { $size } mesurés
+usage-summary = Volume { $mount } · { $date } · { $files } fichiers en { $seconds } s
+usage-summary-short = { $size } mesurés
+usage-top = Ce qui prend le plus de place
+usage-show-all = Tout afficher
+usage-compressed = Ce volume compresse les données : ces tailles sont avant compression et dépassent l'espace utilisé.
+usage-unreadable = { $count ->
+        [one] { $count } dossier n'a pas pu être lu et n'a pas été compté.
+       *[other] { $count } dossiers n'ont pas pu être lus et n'ont pas été comptés.
+    }
+usage-open = Ouvrir dans le gestionnaire de fichiers
+toast-usage-done = Analyse du disque terminée
+toast-usage-failed = Impossible d'analyser le disque
+usage-apps = Applications
+usage-games = Jeux
+usage-development = Développement
+usage-documents = Documents
+usage-downloads = Téléchargements
+usage-desktop = Bureau
+usage-pictures = Images
+usage-videos = Vidéos
+usage-music = Musique
+usage-caches = Caches
+usage-trash = Corbeille
+usage-personal = Autres fichiers personnels
+usage-system = Système
+usage-unmeasured = Non mesuré
+    .description = Espace que l'analyse n'a pas pu attribuer : fichiers hors de votre dossier utilisateur qui demandent des droits d'administrateur, métadonnées du système de fichiers et instantanés.

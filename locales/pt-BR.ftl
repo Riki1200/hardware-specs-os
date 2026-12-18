@@ -820,3 +820,38 @@ sensor-composite = Unidade
 sensor-package-id-0 = Encapsulamento do processador
 field-manufactured = Fabricado
 manufactured-week = Semana { $week } de { $year }
+
+usage-title = O que ocupa o seu disco
+usage-intro = Percorre os arquivos da unidade com a sua pasta pessoal para mostrar quanto espaço ocupam apps, jogos, documentos e cache. Leva alguns segundos e nada sai do seu computador.
+usage-analyze = Analisar
+usage-reanalyze = Analisar de novo
+usage-cancel = Cancelar
+usage-running = Analisando o seu disco…
+usage-progress = { $files } arquivos · { $size } medidos
+usage-summary = Volume { $mount } · { $date } · { $files } arquivos em { $seconds } s
+usage-summary-short = { $size } medidos
+usage-top = O que mais ocupa espaço
+usage-show-all = Ver tudo
+usage-compressed = Este volume comprime os dados, então estes tamanhos são sem compressão e somam mais que o espaço em uso.
+usage-unreadable = { $count ->
+        [one] { $count } pasta não pôde ser lida e não foi contada.
+       *[other] { $count } pastas não puderam ser lidas e não foram contadas.
+    }
+usage-open = Abrir no gerenciador de arquivos
+toast-usage-done = Análise do disco concluída
+toast-usage-failed = Não foi possível analisar o disco
+usage-apps = Apps
+usage-games = Jogos
+usage-development = Desenvolvimento
+usage-documents = Documentos
+usage-downloads = Downloads
+usage-desktop = Área de trabalho
+usage-pictures = Imagens
+usage-videos = Vídeos
+usage-music = Música
+usage-caches = Cache
+usage-trash = Lixeira
+usage-personal = Outros arquivos pessoais
+usage-system = Sistema
+usage-unmeasured = Não medido
+    .description = Espaço que a análise não conseguiu atribuir: arquivos fora da sua pasta de usuário que exigem permissão de administrador, metadados do sistema de arquivos e snapshots.

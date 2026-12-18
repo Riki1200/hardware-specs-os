@@ -820,3 +820,38 @@ sensor-composite = Drive
 sensor-package-id-0 = Processor package
 field-manufactured = Manufactured
 manufactured-week = Week { $week } of { $year }
+
+usage-title = What is using your disk
+usage-intro = Walks the files on the drive with your home folder to show how much space apps, games, documents and caches take. It takes a few seconds, and nothing leaves your computer.
+usage-analyze = Analyze
+usage-reanalyze = Analyze again
+usage-cancel = Cancel
+usage-running = Analyzing your disk…
+usage-progress = { $files } files · { $size } measured
+usage-summary = Volume { $mount } · { $date } · { $files } files in { $seconds } s
+usage-summary-short = { $size } measured
+usage-top = What takes the most space
+usage-show-all = Show all
+usage-compressed = This volume compresses data, so the sizes here are before compression and add up to more than the space in use.
+usage-unreadable = { $count ->
+        [one] { $count } folder could not be read and was not counted.
+       *[other] { $count } folders could not be read and were not counted.
+    }
+usage-open = Open in the file manager
+toast-usage-done = Disk analysis finished
+toast-usage-failed = The disk could not be analyzed
+usage-apps = Apps
+usage-games = Games
+usage-development = Development
+usage-documents = Documents
+usage-downloads = Downloads
+usage-desktop = Desktop
+usage-pictures = Pictures
+usage-videos = Videos
+usage-music = Music
+usage-caches = Caches
+usage-trash = Trash
+usage-personal = Other personal files
+usage-system = System
+usage-unmeasured = Not measured
+    .description = Space the analysis could not attribute: files outside your user folder that need administrator rights, file system metadata and snapshots.

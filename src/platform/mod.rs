@@ -99,6 +99,16 @@ pub const fn privileged_reads() -> bool {
     cfg!(target_os = "linux")
 }
 
+pub fn disk_usage(path: &str) -> Option<(f64, f64)> {
+    #[cfg(unix)]
+    return unix::usage(path);
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        None
+    }
+}
+
 pub fn home() -> Option<PathBuf> {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).filter(|v| !v.is_empty()).map(PathBuf::from)
 }

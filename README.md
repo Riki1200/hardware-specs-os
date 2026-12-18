@@ -10,7 +10,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License"></a>
 </p>
 
-A native hardware inspector for Linux, with preview builds for Windows and macOS. Its interface is built on
+A native hardware inspector for Linux, Windows and macOS. Its interface is built on
 [CPUI](https://github.com/DEEIX-AI/cpui) and renders on the CPU, so it is light on memory and needs no GPU
 drivers: it also runs in virtual machines, over remote desktops and on machines with a broken graphics stack.
 
@@ -45,7 +45,8 @@ like `lshw`, `lspci` or `dmidecode`. A full scan of a typical desktop takes abou
 - **Graphics**: cards and monitors with PCIe link, VRAM, driver, temperature and EDID details, plus live load
   and clocks on AMD and NVIDIA.
 - **Storage**: drives by type, partitions, mount points, live read and write rates and SMART health for NVMe
-  and SATA drives.
+  and SATA drives. On Linux it also shows what uses your disk: apps, games, documents, downloads, caches and
+  more, with the largest folders and files in each, measured in a few seconds on your own machine.
 - **Network, Audio and Peripherals**: adapters with live traffic, sound devices with their jacks, and input
   devices, controllers, batteries and a USB map with negotiated speeds.
 - **Sensors and Activity**: every temperature, fan, voltage and power reading with history, device
@@ -83,8 +84,7 @@ On Linux, the optional SMBIOS and drive health reads use `pkexec` (polkit).
 
 ## Windows and macOS
 
-These builds are a preview: they are checked in CI but not yet tested on real hardware, so please report
-anything that looks wrong. Each system exposes less than Linux:
+The interface is the same everywhere, but each system exposes less than Linux:
 
 | | Windows | macOS |
 | --- | --- | --- |

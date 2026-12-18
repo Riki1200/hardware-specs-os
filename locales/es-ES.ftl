@@ -820,3 +820,38 @@ sensor-composite = Unidad
 sensor-package-id-0 = Encapsulado del procesador
 field-manufactured = Fabricado
 manufactured-week = Semana { $week } de { $year }
+
+usage-title = Qué ocupa tu disco
+usage-intro = Recorre los archivos de la unidad donde está tu carpeta personal para mostrar cuánto ocupan apps, juegos, documentos y caché. Tarda unos segundos y nada sale de tu equipo.
+usage-analyze = Analizar
+usage-reanalyze = Volver a analizar
+usage-cancel = Cancelar
+usage-running = Analizando tu disco…
+usage-progress = { $files } archivos · { $size } medidos
+usage-summary = Volumen { $mount } · { $date } · { $files } archivos en { $seconds } s
+usage-summary-short = { $size } medidos
+usage-top = Lo que más ocupa
+usage-show-all = Ver todo
+usage-compressed = Este volumen comprime los datos, así que estos tamaños son sin comprimir y suman más que el espacio en uso.
+usage-unreadable = { $count ->
+        [one] { $count } carpeta no se pudo leer y no se contó.
+       *[other] { $count } carpetas no se pudieron leer y no se contaron.
+    }
+usage-open = Abrir en el gestor de archivos
+toast-usage-done = Análisis del disco terminado
+toast-usage-failed = No se pudo analizar el disco
+usage-apps = Apps
+usage-games = Juegos
+usage-development = Desarrollo
+usage-documents = Documentos
+usage-downloads = Descargas
+usage-desktop = Escritorio
+usage-pictures = Imágenes
+usage-videos = Vídeos
+usage-music = Música
+usage-caches = Caché
+usage-trash = Papelera
+usage-personal = Otros archivos personales
+usage-system = Sistema
+usage-unmeasured = Sin medir
+    .description = Espacio que el análisis no pudo atribuir: archivos fuera de tu carpeta de usuario que requieren permisos de administrador, metadatos del sistema de archivos e instantáneas.

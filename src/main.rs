@@ -15,6 +15,7 @@ mod scan;
 mod settings;
 #[cfg(test)]
 mod testing;
+mod usage;
 
 use std::process::ExitCode;
 

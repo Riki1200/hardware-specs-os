@@ -820,3 +820,38 @@ sensor-composite = Laufwerk
 sensor-package-id-0 = Prozessorgehäuse
 field-manufactured = Hergestellt
 manufactured-week = Woche { $week } von { $year }
+
+usage-title = Was Ihren Datenträger belegt
+usage-intro = Durchsucht die Dateien auf dem Laufwerk mit Ihrem Benutzerordner und zeigt, wie viel Platz Apps, Spiele, Dokumente und Caches belegen. Das dauert einige Sekunden, und nichts verlässt Ihren Computer.
+usage-analyze = Analysieren
+usage-reanalyze = Erneut analysieren
+usage-cancel = Abbrechen
+usage-running = Datenträger wird analysiert…
+usage-progress = { $files } Dateien · { $size } gemessen
+usage-summary = Volume { $mount } · { $date } · { $files } Dateien in { $seconds } s
+usage-summary-short = { $size } gemessen
+usage-top = Was am meisten Platz belegt
+usage-show-all = Alle anzeigen
+usage-compressed = Dieses Volume komprimiert Daten. Die Größen hier gelten vor der Komprimierung und ergeben mehr als den belegten Platz.
+usage-unreadable = { $count ->
+        [one] { $count } Ordner konnte nicht gelesen werden und wurde nicht gezählt.
+       *[other] { $count } Ordner konnten nicht gelesen werden und wurden nicht gezählt.
+    }
+usage-open = Im Dateimanager öffnen
+toast-usage-done = Datenträgeranalyse abgeschlossen
+toast-usage-failed = Der Datenträger konnte nicht analysiert werden
+usage-apps = Apps
+usage-games = Spiele
+usage-development = Entwicklung
+usage-documents = Dokumente
+usage-downloads = Downloads
+usage-desktop = Schreibtisch
+usage-pictures = Bilder
+usage-videos = Videos
+usage-music = Musik
+usage-caches = Caches
+usage-trash = Papierkorb
+usage-personal = Andere persönliche Dateien
+usage-system = System
+usage-unmeasured = Nicht gemessen
+    .description = Platz, den die Analyse nicht zuordnen konnte: Dateien außerhalb Ihres Benutzerordners, für die Administratorrechte nötig sind, Dateisystem-Metadaten und Snapshots.

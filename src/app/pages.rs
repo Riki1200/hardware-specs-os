@@ -249,6 +249,9 @@ impl HwApp {
         }
         if !disks.is_empty() {
             self.storage_summary(ui, &disks);
+            if self.query.trim().is_empty() {
+                self.storage_usage(ui);
+            }
             let mut wants_health = false;
             for (kind, members) in group_by(disks.iter().copied(), DiskKind::of) {
                 group_header(ui, kind.icon(), theme::STORAGE, i18n::text(kind.id()), members.len());
