@@ -62,7 +62,8 @@ like `lshw`, `lspci` or `dmidecode`. A full scan of a typical desktop takes abou
 
 ## Install
 
-Download your build from the [latest release](https://github.com/Riki1200/hardware-specs-os/releases/latest).
+Download your build from the [latest release](https://github.com/Riki1200/hardware-specs-os/releases/latest). What
+changed in each version is in the [changelog](CHANGELOG.md).
 
 - **Linux**: the `.deb` for Debian and Ubuntu, the `.rpm` for Fedora and openSUSE, or the archive for any
   distribution with glibc 2.35 or newer (`linux-x86_64` or `linux-arm64`):

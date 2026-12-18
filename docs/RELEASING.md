@@ -2,7 +2,8 @@
 
 ## Publish a release
 
-Bump the version in `Cargo.toml`, `Cargo.lock` and `packaging/aur/PKGBUILD`, commit, then push a tag:
+Add a section for the new version to [`CHANGELOG.md`](../CHANGELOG.md), bump the version in `Cargo.toml`,
+`Cargo.lock` and `packaging/aur/PKGBUILD`, commit, then push a tag:
 
 ```sh
 git tag v0.9.0
@@ -11,7 +12,8 @@ git push origin v0.9.0
 
 The release workflow builds Linux archives, `.deb` and `.rpm` packages for x86-64 and ARM, Windows installers
 and `.zip` files for x86-64 and ARM, and a universal macOS disk image, and publishes them with SHA-256
-checksums as a GitHub release.
+checksums as a GitHub release. The release text is the version's section of the changelog, and the workflow
+stops if that section is missing.
 
 ## Package managers
 
