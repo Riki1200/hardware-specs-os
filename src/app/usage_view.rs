@@ -13,9 +13,11 @@ use super::theme;
 use super::widgets::{Segment, bar, icon_chip, segmented_bar};
 use crate::format;
 use crate::i18n;
-use crate::usage::{self, Item, Kind, Progress, Report};
+use crate::usage::{self, Item, Kind, Packages, Progress, Report};
 
 const ITEMS_SHOWN: usize = 12;
+const PACKAGES_SHOWN: usize = 10;
+const VIRTUAL: Color = Color::hex(0xb07d48);
 const PROGRESS_REFRESH: Duration = Duration::from_millis(250);
 
 pub struct UsageJob {
@@ -28,6 +30,7 @@ pub const fn kind_color(kind: Kind) -> Color {
         Kind::Apps => theme::CPU,
         Kind::Games => theme::GRAPHICS,
         Kind::Development => theme::NETWORK,
+        Kind::Virtual => VIRTUAL,
         Kind::Documents => theme::AUDIO,
         Kind::Downloads => theme::PLATFORM,
         Kind::Desktop => theme::CONNECTIVITY,
@@ -47,6 +50,7 @@ pub const fn kind_icon(kind: Kind) -> IconName {
         Kind::Apps => IconName::Package,
         Kind::Games => IconName::PlaySquare,
         Kind::Development => IconName::Code,
+        Kind::Virtual => IconName::Cube,
         Kind::Documents => IconName::FileText,
         Kind::Downloads => IconName::Download,
         Kind::Desktop => IconName::Monitor,
@@ -266,7 +270,41 @@ impl HwApp {
         if clear {
             self.usage_kind = None;
         }
+        if let Some(packages) = &report.packages
+            && matches!(kind, None | Some(Kind::System))
+        {
+            usage_packages(ui, packages);
+        }
     }
+}
+
+fn usage_packages(ui: &mut Ui<'_>, packages: &Packages) {
+    let color = kind_color(Kind::System);
+    ui.card().children(|ui| {
+        ui.row().w_fill().gap(10).items_center().children(|ui| {
+            icon_chip(ui, IconName::Package, color, 14.0);
+            ui.column().w_fill().gap(2).children(|ui| {
+                ui.heading(t!("usage-packages")).selectable();
+                let summary =
+                    t!("usage-packages-summary", count = packages.count, size = bytes(packages.bytes), manager = packages.manager.as_str());
+                ui.text(summary).text_sm().muted().selectable();
+            });
+        });
+        let largest = packages.largest.first().map_or(1, |(_, b)| (*b).max(1)) as f32;
+        ui.column().w_fill().gap(10).children(|ui| {
+            for (name, size) in packages.largest.iter().take(PACKAGES_SHOWN) {
+                ui.key(name.as_str(), |ui| {
+                    ui.column().w_fill().gap(5).children(|ui| {
+                        ui.row().w_fill().gap(10).items_center().children(|ui| {
+                            ui.text(name).text_sm().font_medium().truncate().selectable().w_fill();
+                            ui.text(bytes(*size)).text_sm().mono().font_semibold().selectable();
+                        });
+                        bar(ui, name, *size as f32 / largest, color);
+                    });
+                });
+            }
+        });
+    });
 }
 
 fn usage_row(ui: &mut Ui<'_>, item: &Item, fraction: f32) {

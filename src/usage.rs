@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Instant;
@@ -9,6 +10,7 @@ use serde_json::{Value, json};
 
 pub const SUPPORTED: bool = cfg!(target_os = "linux");
 const ITEMS_PER_KIND: usize = 40;
+const PACKAGES_KEPT: usize = 40;
 const MAX_THREADS: usize = 8;
 const FILE_NAME: &str = "storage-usage.json";
 
@@ -17,6 +19,7 @@ pub enum Kind {
     Apps,
     Games,
     Development,
+    Virtual,
     Documents,
     Downloads,
     Desktop,
@@ -31,10 +34,11 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 14] = [
+    pub const ALL: [Kind; 15] = [
         Kind::Apps,
         Kind::Games,
         Kind::Development,
+        Kind::Virtual,
         Kind::Documents,
         Kind::Downloads,
         Kind::Desktop,
@@ -53,6 +57,7 @@ impl Kind {
             Kind::Apps => "usage-apps",
             Kind::Games => "usage-games",
             Kind::Development => "usage-development",
+            Kind::Virtual => "usage-virtual",
             Kind::Documents => "usage-documents",
             Kind::Downloads => "usage-downloads",
             Kind::Desktop => "usage-desktop",
@@ -70,6 +75,103 @@ impl Kind {
     fn parse(id: &str) -> Option<Kind> {
         Kind::ALL.into_iter().find(|k| k.id() == id)
     }
+
+    const fn holds_projects(self) -> bool {
+        matches!(self, Kind::Documents | Kind::Downloads | Kind::Desktop | Kind::Pictures | Kind::Videos | Kind::Music | Kind::Personal)
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Packages {
+    pub manager: String,
+    pub count: usize,
+    pub bytes: u64,
+    pub largest: Vec<(String, u64)>,
+}
+
+impl Packages {
+    fn summarize(manager: &str, sizes: Vec<(String, u64)>) -> Option<Packages> {
+        let mut merged: HashMap<String, u64> = HashMap::new();
+        for (name, bytes) in sizes {
+            *merged.entry(name).or_default() += bytes;
+        }
+        if merged.is_empty() {
+            return None;
+        }
+        let count = merged.len();
+        let bytes = merged.values().sum();
+        let mut largest: Vec<(String, u64)> = merged.into_iter().filter(|(_, b)| *b > 0).collect();
+        largest.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        largest.truncate(PACKAGES_KEPT);
+        Some(Packages { manager: manager.to_string(), count, bytes, largest })
+    }
+
+    fn to_json(&self) -> Value {
+        json!({ "manager": self.manager, "count": self.count, "bytes": self.bytes, "largest": self.largest })
+    }
+
+    fn from_json(value: &Value) -> Option<Packages> {
+        let largest = value
+            .get("largest")?
+            .as_array()?
+            .iter()
+            .filter_map(|pair| Some((pair.get(0)?.as_str()?.to_string(), pair.get(1)?.as_u64()?)))
+            .collect();
+        Some(Packages {
+            manager: value.get("manager")?.as_str()?.to_string(),
+            count: value.get("count")?.as_u64()? as usize,
+            bytes: value.get("bytes")?.as_u64()?,
+            largest,
+        })
+    }
+}
+
+pub fn parse_dpkg(text: &str) -> Vec<(String, u64)> {
+    text.split("\n\n")
+        .filter_map(|paragraph| {
+            let field = |key: &str| paragraph.lines().find_map(|l| l.strip_prefix(key)).map(str::trim);
+            if !field("Status:")?.ends_with(" installed") {
+                return None;
+            }
+            Some((field("Package:")?.to_string(), field("Installed-Size:")?.parse::<u64>().ok()? * 1024))
+        })
+        .collect()
+}
+
+pub fn parse_pacman(desc: &str) -> Option<(String, u64)> {
+    let value = |key: &str| {
+        let mut lines = desc.lines();
+        lines.find(|l| l.trim() == key)?;
+        lines.next().map(str::trim)
+    };
+    Some((value("%NAME%")?.to_string(), value("%SIZE%")?.parse().ok()?))
+}
+
+pub fn parse_rpm(text: &str) -> Vec<(String, u64)> {
+    text.lines()
+        .filter_map(|line| {
+            let (name, size) = line.split_once('\t')?;
+            Some((name.trim().to_string(), size.trim().parse().ok()?))
+        })
+        .collect()
+}
+
+fn packages() -> Option<Packages> {
+    if let Ok(status) = fs::read_to_string("/var/lib/dpkg/status") {
+        return Packages::summarize("dpkg", parse_dpkg(&status));
+    }
+    if let Ok(entries) = fs::read_dir("/var/lib/pacman/local") {
+        let sizes = entries.flatten().filter_map(|e| parse_pacman(&fs::read_to_string(e.path().join("desc")).ok()?)).collect();
+        return Packages::summarize("pacman", sizes);
+    }
+    let output = Command::new("rpm")
+        .args(["-qa", "--queryformat", "%{NAME}\\t%{SIZE}\\n"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()
+        .filter(|o| o.status.success())?;
+    Packages::summarize("rpm", parse_rpm(&String::from_utf8_lossy(&output.stdout)))
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -91,6 +193,7 @@ pub struct Report {
     pub seconds: f32,
     pub date: String,
     pub items: Vec<Item>,
+    pub packages: Option<Packages>,
 }
 
 impl Report {
@@ -135,6 +238,7 @@ impl Report {
             "seconds": self.seconds,
             "date": self.date,
             "items": items,
+            "packages": self.packages.as_ref().map(Packages::to_json),
         })
     }
 
@@ -164,6 +268,7 @@ impl Report {
             seconds: value.get("seconds")?.as_f64()? as f32,
             date: text("date")?,
             items,
+            packages: value.get("packages").and_then(Packages::from_json),
         })
     }
 }
@@ -348,12 +453,71 @@ const DEVELOPMENT: &[&str] = &[
     "miniconda3",
     "anaconda3",
     ".android",
-    "Android/Sdk",
     ".local/share/JetBrains",
     ".vscode",
     ".dotnet",
     ".nuget",
+    ".gem",
+    ".ghcup",
+    ".julia",
+    ".pub-cache",
+    ".sdkman",
+    ".yarn",
+    ".platformio",
+    ".arduino15",
+    ".espressif",
+    ".local/share/pnpm",
+    ".local/share/uv",
+    ".local/share/virtualenvs",
 ];
+
+const TOOLKITS: &[(&str, &str)] = &[("Android/Sdk", "Android SDK"), ("Unity/Hub", "Unity")];
+
+const ARTIFACTS: &[&str] = &[
+    "node_modules",
+    ".next",
+    ".nuxt",
+    ".svelte-kit",
+    ".turbo",
+    ".parcel-cache",
+    ".dart_tool",
+    ".stack-work",
+    "dist-newstyle",
+    ".zig-cache",
+    "zig-cache",
+    ".gradle",
+];
+
+fn artifact(parent: &Path, path: &Path, name: &str) -> Option<String> {
+    let venv = matches!(name, "env" | ".env" | "virtualenv") || name.ends_with("venv");
+    let found = ARTIFACTS.contains(&name)
+        || (name == "target" && parent.join("Cargo.toml").is_file())
+        || (venv && path.join("pyvenv.cfg").is_file());
+    let project = parent.file_name()?.to_string_lossy();
+    found.then(|| format!("{project}/{name}"))
+}
+
+fn virtual_dirs(home: &Path) -> Vec<(PathBuf, &'static str, bool)> {
+    let system = |path: &str| PathBuf::from(path);
+    vec![
+        (home.join(".local/share/containers"), "Podman", false),
+        (system("/var/lib/containers"), "Podman", false),
+        (home.join(".local/share/docker"), "Docker", false),
+        (system("/var/lib/docker"), "Docker", false),
+        (system("/var/lib/libvirt/images"), "libvirt", true),
+        (home.join(".local/share/libvirt/images"), "libvirt", true),
+        (home.join(".local/share/gnome-boxes/images"), "GNOME Boxes", true),
+        (home.join(".var/app/org.gnome.Boxes/data/gnome-boxes/images"), "GNOME Boxes", true),
+        (home.join("VirtualBox VMs"), "VirtualBox", true),
+        (system("/var/lib/machines"), "systemd-nspawn", true),
+        (system("/var/lib/waydroid"), "Waydroid", false),
+        (home.join(".local/share/waydroid"), "Waydroid", false),
+        (system("/var/lib/lxd"), "LXD", false),
+        (system("/var/lib/incus"), "Incus", false),
+        (home.join(".vagrant.d"), "Vagrant", false),
+        (home.join(".minikube"), "minikube", false),
+    ]
+}
 
 pub fn rules_for(home: &Path, user_dirs: &[(String, PathBuf)], steam: &[(PathBuf, HashMap<String, String>)]) -> Plan {
     let mut plan = Plan::default();
@@ -379,6 +543,7 @@ pub fn rules_for(home: &Path, user_dirs: &[(String, PathBuf)], steam: &[(PathBuf
     for installation in &installations {
         rules.insert(installation.clone(), Rule::whole(Kind::Apps, "Flatpak"));
         rules.insert(installation.join("app"), Rule::named(Kind::Apps, "Flatpak", flatpak.clone()));
+        rules.insert(installation.join("runtime"), Rule::split(Kind::Apps, "Flatpak"));
         plan.skip.insert(installation.join("repo"));
     }
     rules.insert(home.join(".var/app"), Rule::named(Kind::Apps, "Flatpak", flatpak));
@@ -395,6 +560,13 @@ pub fn rules_for(home: &Path, user_dirs: &[(String, PathBuf)], steam: &[(PathBuf
     for dir in DEVELOPMENT {
         let name = dir.rsplit('/').next().unwrap_or(dir);
         rules.insert(home.join(dir), Rule::whole(Kind::Development, name));
+    }
+    for (dir, name) in TOOLKITS {
+        rules.insert(home.join(dir), Rule::whole(Kind::Development, name));
+    }
+    for (path, name, split) in virtual_dirs(home) {
+        let rule = if split { Rule::split(Kind::Virtual, name) } else { Rule::whole(Kind::Virtual, name) };
+        rules.insert(path, rule);
     }
     plan
 }
@@ -446,6 +618,7 @@ struct Job {
     path: PathBuf,
     dev: u64,
     slot: usize,
+    kind: Kind,
     rule: Option<Rule>,
 }
 
@@ -493,9 +666,16 @@ impl Shared<'_> {
         slots.len() - 1
     }
 
-    fn child_slot(&self, job: &Job, path: &Path, name: &str) -> (usize, Option<Rule>) {
+    fn child_slot(&self, job: &Job, path: &Path, name: &str, dir: bool) -> (usize, Kind, Option<Rule>) {
         if let Some(rule) = self.plan.rules.get(path) {
-            return (self.slot(rule.kind, rule.name.clone(), path.to_path_buf()), rule.split.then(|| rule.clone()));
+            let slot = self.slot(rule.kind, rule.name.clone(), path.to_path_buf());
+            return (slot, rule.kind, rule.split.then(|| rule.clone()));
+        }
+        if dir
+            && job.kind.holds_projects()
+            && let Some(label) = artifact(&job.path, path, name)
+        {
+            return (self.slot(Kind::Development, label, path.to_path_buf()), Kind::Development, None);
         }
         match &job.rule {
             Some(parent) => {
@@ -504,9 +684,9 @@ impl Shared<'_> {
                 } else {
                     parent.names.get(name).map_or(name, String::as_str).trim().to_string()
                 };
-                (self.slot(parent.kind, label, path.to_path_buf()), None)
+                (self.slot(parent.kind, label, path.to_path_buf()), parent.kind, None)
             }
-            None => (job.slot, None),
+            None => (job.slot, job.kind, None),
         }
     }
 
@@ -566,8 +746,8 @@ impl Shared<'_> {
                     continue;
                 }
                 let name = entry.file_name().to_string_lossy().to_string();
-                let (slot, rule) = self.child_slot(&job, &path, &name);
-                children.push(Job { path, dev: info.dev, slot, rule });
+                let (slot, kind, rule) = self.child_slot(&job, &path, &name, true);
+                children.push(Job { path, dev: info.dev, slot, kind, rule });
             } else if info.file {
                 files += 1;
                 if info.links > 1 {
@@ -578,7 +758,7 @@ impl Shared<'_> {
                 }
                 if job.rule.is_some() {
                     let name = entry.file_name().to_string_lossy().to_string();
-                    let (slot, _) = self.child_slot(&job, &path, &name);
+                    let (slot, _, _) = self.child_slot(&job, &path, &name, false);
                     extra.push((slot, info.bytes));
                 } else {
                     own += info.bytes;
@@ -623,7 +803,7 @@ pub fn walk(plan: &Plan, progress: &Progress) -> Option<(Vec<Item>, u64)> {
         };
         let (kind, name, rule) = root_rule(plan, root);
         let slot = shared.slot(kind, name, root.clone());
-        jobs.push(Job { path: root.clone(), dev: stat(&meta, plan.allocated).dev, slot, rule });
+        jobs.push(Job { path: root.clone(), dev: stat(&meta, plan.allocated).dev, slot, kind, rule });
     }
     shared.push(jobs);
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(MAX_THREADS);
@@ -682,7 +862,11 @@ fn merge(slots: Vec<Slot>) -> Vec<Item> {
 pub fn analyze(progress: &Progress) -> Option<Report> {
     let plan = plan()?;
     let started = Instant::now();
-    let (items, unreadable) = walk(&plan, progress)?;
+    let (walked, packages) = std::thread::scope(|scope| {
+        let packages = scope.spawn(packages);
+        (walk(&plan, progress), packages.join().ok().flatten())
+    });
+    let (items, unreadable) = walked?;
     let (size, used) = crate::platform::disk_usage(&plan.mount)?;
     Some(Report {
         mount: plan.mount.clone(),
@@ -694,6 +878,7 @@ pub fn analyze(progress: &Progress) -> Option<Report> {
         seconds: started.elapsed().as_secs_f32(),
         date: crate::format::now(),
         items,
+        packages,
     })
 }
 
@@ -839,11 +1024,60 @@ mod tests {
             seconds: 1.5,
             date: "2026-12-18 10:00".into(),
             items: vec![item(Kind::Games, "a", 400), item(Kind::Documents, "b", 100), item(Kind::Games, "c", 50)],
+            packages: Packages::summarize("rpm", vec![("bash".into(), 9), ("kernel".into(), 30), ("kernel".into(), 20)]),
         };
+        let packages = report.packages.as_ref().unwrap();
+        assert_eq!((packages.count, packages.bytes), (2, 59));
+        assert_eq!(packages.largest, vec![("kernel".to_string(), 50), ("bash".to_string(), 9)]);
         assert_eq!(report.totals(), vec![(Kind::Games, 450), (Kind::Unmeasured, 250), (Kind::Documents, 100)]);
         assert_eq!(report.top(Some(Kind::Games)).iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["a", "c"]);
         assert_eq!(report.total(), 800);
-        assert_eq!(Report::from_json(&report.to_json()), Some(report));
+        assert_eq!(Report::from_json(&report.to_json()), Some(report.clone()));
+        let mut old = report.to_json();
+        old.as_object_mut().unwrap().remove("packages");
+        assert_eq!(Report::from_json(&old).unwrap().packages, None);
+    }
+
+    #[test]
+    fn reads_package_databases() {
+        let dpkg = "Package: libc6\nStatus: install ok installed\nInstalled-Size: 13000\n\n\
+Package: old\nStatus: deinstall ok config-files\nInstalled-Size: 50\n\n\
+Package: gone\nStatus: purge ok not-installed\nInstalled-Size: 9\n";
+        assert_eq!(parse_dpkg(dpkg), vec![("libc6".to_string(), 13000 * 1024)]);
+        let desc = "%NAME%\nlinux\n\n%VERSION%\n6.12-1\n\n%SIZE%\n140000000\n";
+        assert_eq!(parse_pacman(desc), Some(("linux".to_string(), 140_000_000)));
+        assert_eq!(parse_rpm("bash\t8400000\ngpg-pubkey\t0\nbroken\n"), vec![("bash".into(), 8_400_000), ("gpg-pubkey".into(), 0)]);
+        let summary = Packages::summarize("rpm", parse_rpm("bash\t8400000\ngpg-pubkey\t0\n")).unwrap();
+        assert_eq!((summary.count, summary.largest.len()), (2, 1));
+        assert!(Packages::summarize("rpm", Vec::new()).is_none());
+    }
+
+    #[test]
+    fn finds_project_folders_and_virtual_machines() {
+        let dir = TempDir::new();
+        let home = canonical(dir.path().to_path_buf());
+        write(&home.join("code/site/node_modules/react/index.js"), 800);
+        write(&home.join("code/site/node_modules/a/node_modules/b.js"), 200);
+        write(&home.join("code/site/index.html"), 50);
+        write(&home.join("code/tool/Cargo.toml"), 10);
+        write(&home.join("code/tool/target/debug/tool"), 3000);
+        write(&home.join("code/game/target/level.dat"), 70);
+        write(&home.join("code/ml/.venv/pyvenv.cfg"), 5);
+        write(&home.join("code/ml/.venv/lib/torch.so"), 900);
+        write(&home.join(".local/share/containers/storage/overlay/layer"), 4000);
+        write(&home.join("VirtualBox VMs/Windows/Windows.vdi"), 6000);
+        write(&home.join(".cargo/registry/node_modules/x"), 30);
+        let mut plan = rules_for(&home, &[], &[]);
+        plan.roots = vec![home.clone()];
+        let (items, _) = walk(&plan, &Progress::default()).unwrap();
+        let find = |kind, name: &str| items.iter().find(|i| i.kind == kind && i.name == name).map(|i| i.bytes);
+        assert_eq!(find(Kind::Development, "site/node_modules"), Some(1000));
+        assert_eq!(find(Kind::Development, "tool/target"), Some(3000));
+        assert_eq!(find(Kind::Development, "ml/.venv"), Some(905));
+        assert_eq!(find(Kind::Development, ".cargo"), Some(30));
+        assert_eq!(find(Kind::Virtual, "Podman"), Some(4000));
+        assert_eq!(find(Kind::Virtual, "Windows"), Some(6000));
+        assert_eq!(find(Kind::Personal, "code"), Some(130));
     }
 
     #[test]

@@ -838,11 +838,17 @@ usage-unreadable = { $count ->
        *[other] { $count } Ordner konnten nicht gelesen werden und wurden nicht gezählt.
     }
 usage-open = Im Dateimanager öffnen
+usage-packages = Installierte Pakete
+usage-packages-summary = { $count ->
+        [one] Ein Paket aus { $manager }, { $size } installiert. Die meisten liegen in /usr und zählen daher zu System.
+       *[other] { $count } Pakete aus { $manager }, { $size } installiert. Die meisten liegen in /usr und zählen daher zu System.
+    }
 toast-usage-done = Datenträgeranalyse abgeschlossen
 toast-usage-failed = Der Datenträger konnte nicht analysiert werden
 usage-apps = Apps
 usage-games = Spiele
 usage-development = Entwicklung
+usage-virtual = Container und VMs
 usage-documents = Dokumente
 usage-downloads = Downloads
 usage-desktop = Schreibtisch

@@ -791,7 +791,7 @@ mod tests {
 
     #[test]
     fn renders_storage_usage() {
-        use crate::usage::{Item, Kind, Report};
+        use crate::usage::{Item, Kind, Packages, Report};
         let _guard = language_lock();
         i18n::install(i18n::DEFAULT_LANGUAGE);
         let mut machine = Node::new(crate::model::Class::System, "computer");
@@ -818,16 +818,32 @@ mod tests {
             unreadable: 3,
             seconds: 2.5,
             date: "2026-12-18 10:00".into(),
-            items: vec![item(Kind::Games, "Elden Ring", 300_000_000_000), item(Kind::Documents, "thesis", 100_000_000_000)],
+            items: vec![
+                item(Kind::Games, "Elden Ring", 300_000_000_000),
+                item(Kind::Documents, "thesis", 100_000_000_000),
+                item(Kind::Virtual, "Podman", 20_000_000_000),
+            ],
+            packages: Some(Packages {
+                manager: "rpm".into(),
+                count: 2,
+                bytes: 900_000_000,
+                largest: vec![("kernel-core".into(), 600_000_000), ("firefox".into(), 300_000_000)],
+            }),
         });
         let labels = screen.render(&mut storage);
-        for key in ["usage-games", "usage-documents", "usage-unmeasured", "usage-top", "usage-reanalyze"] {
+        for key in ["usage-games", "usage-documents", "usage-virtual", "usage-unmeasured", "usage-top", "usage-reanalyze", "usage-packages"]
+        {
             assert!(labels.iter().any(|l| l == &i18n::text(key)), "{key} missing");
         }
         assert!(labels.iter().any(|l| l == "Elden Ring") && labels.iter().any(|l| l == "thesis"));
+        assert!(labels.iter().any(|l| l == "kernel-core"));
         storage.usage_kind = Some(Kind::Games);
         let labels = screen.render(&mut storage);
         assert!(labels.iter().any(|l| l == "Elden Ring") && !labels.iter().any(|l| l == "thesis"));
+        assert!(!labels.iter().any(|l| l == "kernel-core"));
+        storage.usage_kind = Some(Kind::System);
+        let labels = screen.render(&mut storage);
+        assert!(labels.iter().any(|l| l == "kernel-core"));
     }
 
     #[test]

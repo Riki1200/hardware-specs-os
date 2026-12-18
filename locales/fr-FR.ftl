@@ -838,11 +838,17 @@ usage-unreadable = { $count ->
        *[other] { $count } dossiers n'ont pas pu être lus et n'ont pas été comptés.
     }
 usage-open = Ouvrir dans le gestionnaire de fichiers
+usage-packages = Paquets installés
+usage-packages-summary = { $count ->
+        [one] Un paquet de { $manager }, { $size } une fois installés. La plupart sont dans /usr et font donc partie de Système.
+       *[other] { $count } paquets de { $manager }, { $size } une fois installés. La plupart sont dans /usr et font donc partie de Système.
+    }
 toast-usage-done = Analyse du disque terminée
 toast-usage-failed = Impossible d'analyser le disque
 usage-apps = Applications
 usage-games = Jeux
 usage-development = Développement
+usage-virtual = Conteneurs et machines virtuelles
 usage-documents = Documents
 usage-downloads = Téléchargements
 usage-desktop = Bureau

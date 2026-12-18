@@ -3,6 +3,15 @@
 All notable changes to Hardware Specs OS. Downloads for every version are on the
 [releases page](https://github.com/Riki1200/hardware-specs-os/releases).
 
+## [Unreleased]
+
+### Added
+
+- **Containers and VMs** on the Storage page: Podman, Docker, libvirt, GNOME Boxes, VirtualBox, systemd-nspawn, Waydroid, LXD, Incus, Vagrant and minikube, with each virtual machine disk listed by name.
+- **Installed packages**: the largest dpkg, pacman or rpm packages and their total size.
+- Build folders inside your projects count as development and are named after the project: `node_modules` and other JavaScript build caches, Rust `target` folders, Python virtual environments, and Dart, Haskell, Zig and Gradle build folders.
+- More development tools are recognized, including Unity and Android SDKs, Ruby gems, Haskell, Julia, Dart, SDKMAN, Yarn, pnpm, uv and PlatformIO, and Flatpak runtimes are listed one by one.
+
 ## [0.9.0] - 2026-12-18
 
 ### Added

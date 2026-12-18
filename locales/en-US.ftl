@@ -838,11 +838,17 @@ usage-unreadable = { $count ->
        *[other] { $count } folders could not be read and were not counted.
     }
 usage-open = Open in the file manager
+usage-packages = Installed packages
+usage-packages-summary = { $count ->
+        [one] One package from { $manager }, { $size } as installed. Most of them live in /usr, so they are part of System.
+       *[other] { $count } packages from { $manager }, { $size } as installed. Most of them live in /usr, so they are part of System.
+    }
 toast-usage-done = Disk analysis finished
 toast-usage-failed = The disk could not be analyzed
 usage-apps = Apps
 usage-games = Games
 usage-development = Development
+usage-virtual = Containers and VMs
 usage-documents = Documents
 usage-downloads = Downloads
 usage-desktop = Desktop

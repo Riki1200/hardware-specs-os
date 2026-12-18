@@ -838,11 +838,17 @@ usage-unreadable = { $count ->
        *[other] { $count } pastas não puderam ser lidas e não foram contadas.
     }
 usage-open = Abrir no gerenciador de arquivos
+usage-packages = Pacotes instalados
+usage-packages-summary = { $count ->
+        [one] Um pacote do { $manager }, { $size } depois de instalados. Quase todos ficam em /usr, então fazem parte de Sistema.
+       *[other] { $count } pacotes do { $manager }, { $size } depois de instalados. Quase todos ficam em /usr, então fazem parte de Sistema.
+    }
 toast-usage-done = Análise do disco concluída
 toast-usage-failed = Não foi possível analisar o disco
 usage-apps = Apps
 usage-games = Jogos
 usage-development = Desenvolvimento
+usage-virtual = Contêineres e máquinas virtuais
 usage-documents = Documentos
 usage-downloads = Downloads
 usage-desktop = Área de trabalho
